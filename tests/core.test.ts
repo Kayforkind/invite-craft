@@ -8,11 +8,20 @@ import {
   sanitizeSlug,
 } from "../shared/schema";
 import {
+  auditBlessingContent,
   auditInviteContent,
   auditRsvpContent,
+  isAllowedAudioSource,
   isAllowedImageSource,
   isAllowedMapUrl,
+  isAllowedPhotoAlbumUrl,
 } from "../shared/contentGuard";
+import { BILINGUAL_PRESETS, findBilingualPreset } from "../shared/bilingualPresets";
+import {
+  buildPersonalizedInviteUrl,
+  parseBulkGuestList,
+  parseGuestPersonalization,
+} from "../shared/guestLink";
 import {
   createUnlockToken,
   generateRandomPin,
@@ -149,15 +158,72 @@ describe("Schema validation, 40 Luxury Multi-Faith & Global Examples, 10 Themes,
       status: "accept",
       guestCount: 1,
       attendingEvents: [],
+      dietary: "Standard",
+      allergies: "",
+      shuttleNeeded: false,
       note: "Check out https://casino-scam.example now!",
     });
     expect(spamRsvp.ok).toBe(false);
+
+    // Photo album & audio allowlists + Blessings anti-spam filter
+    expect(isAllowedPhotoAlbumUrl("https://photos.app.goo.gl/abc123")).toBe(true);
+    expect(isAllowedPhotoAlbumUrl("https://www.icloud.com/sharedalbum/#B0z")).toBe(true);
+    expect(isAllowedPhotoAlbumUrl("https://evil-phish.example/album")).toBe(false);
+    expect(isAllowedPhotoAlbumUrl("http://photos.google.com/insecure")).toBe(false);
+
+    expect(isAllowedAudioSource("/invite/music/cathedral-strings.mp3")).toBe(true);
+    expect(isAllowedAudioSource("/invite/api/media/audio/abc-123.m4a")).toBe(true);
+    expect(isAllowedAudioSource("https://attacker.example/track.mp3")).toBe(false);
+
+    expect(
+      auditBlessingContent({ authorName: "Aunt Fatima", message: "May Allah bless your union!" }).ok
+    ).toBe(true);
+    expect(
+      auditBlessingContent({
+        authorName: "Spammer",
+        message: "Claim your crypto giveaway at https://scam.example",
+      }).ok
+    ).toBe(false);
+  });
+
+  it("supports Bilingual RTL presets and Personalized Guest Magic Links (?to=&seats=)", () => {
+    expect(BILINGUAL_PRESETS.length).toBeGreaterThanOrEqual(10);
+    expect(findBilingualPreset("arabic-bismillah")?.dir).toBe("rtl");
+    expect(findBilingualPreset("hebrew-mazel")?.dir).toBe("rtl");
+    expect(findBilingualPreset("hindi-vivah")?.dir).toBe("ltr");
+
+    const built = buildPersonalizedInviteUrl(
+      "https://navigatorslab.com/invite/zain-amina",
+      "Dr. & Mrs. Khan",
+      4
+    );
+    const parsed = parseGuestPersonalization(new URL(built).search);
+    expect(parsed.guestLabel).toBe("Dr. & Mrs. Khan");
+    expect(parsed.maxSeats).toBe(4);
+
+    // Blocks script/URL injection in ?to= and out-of-range seat counts
+    const unsafe = parseGuestPersonalization("?to=<script>alert(1)</script>&seats=99");
+    expect(unsafe.guestLabel).toBe("");
+    expect(unsafe.maxSeats).toBeNull();
+
+    const bulk = parseBulkGuestList(
+      "Dr. & Mrs. Khan, 4\nSarah Cohen, 2",
+      "https://navigatorslab.com/invite/zain-amina",
+      "Zain & Amina",
+      "Nikah & Walima",
+      "7310"
+    );
+    expect(bulk.length).toBe(2);
+    expect(bulk[0]?.seats).toBe(4);
+    expect(bulk[0]?.url).toContain("seats=4");
+    expect(bulk[0]?.whatsappUrl).toContain("7310");
   });
 
   it("sanitizes slugs and escapes HTML / script-tag breakout payloads", () => {
     expect(sanitizeSlug("Grace & Daniel!!")).toBe("grace-daniel");
     expect(sanitizeSlug("api")).toBe("");
     expect(sanitizeSlug("verify")).toBe("");
+    expect(sanitizeSlug("gallery")).toBe("");
     expect(escapeHtml(`<script>alert("x")</script>`)).toBe(
       "&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;"
     );

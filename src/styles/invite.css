@@ -1404,6 +1404,122 @@ body,
   white-space: nowrap;
 }
 
+/* Personalized Guest Magic Link Ribbons, Bilingual RTL & Keepsake / Blessings Wall */
+.ic-guest-banner {
+  display: inline-block;
+  margin-bottom: 10px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  background: rgba(255, 255, 255, 0.12);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ic-guest-banner.is-light {
+  border-color: rgba(90, 77, 67, 0.32);
+  background: rgba(255, 255, 255, 0.72);
+  color: #4a4038;
+}
+
+.ic-guest-pill {
+  display: inline-block;
+  margin: 0 auto 10px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--ic-accent-soft);
+  border: 1px solid var(--ic-border);
+  color: var(--ic-primary);
+  font-size: 0.76rem;
+}
+
+.ic-bilingual-cover {
+  font-size: 1.05rem;
+  line-height: 1.5;
+  margin-bottom: 8px;
+  opacity: 0.94;
+}
+
+.ic-bilingual-block {
+  margin: 6px auto 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.32);
+  border: 1px solid var(--ic-border);
+}
+
+.ic-stage.is-dark-body .ic-bilingual-block {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.ic-bilingual-head {
+  font-size: 1.24rem;
+  font-weight: 700;
+  color: var(--ic-primary);
+  line-height: 1.55;
+}
+
+.ic-bilingual-sub {
+  font-size: 0.88rem;
+  color: var(--ic-ink-muted);
+  margin-top: 3px;
+  line-height: 1.5;
+}
+
+.ic-keepsake-card {
+  margin: 14px 0 6px;
+  padding: 16px 14px;
+  border-radius: 16px;
+  background: var(--ic-accent-soft);
+  border: 1px solid var(--ic-border);
+}
+
+.ic-shuttle-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--ic-surface);
+  border: 1px solid var(--ic-border);
+  font-size: 0.8rem;
+  color: var(--ic-ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.ic-blessings-list {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+}
+
+.ic-blessing-item {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--ic-surface);
+  border: 1px solid var(--ic-border);
+}
+
+.ic-blessing-item p {
+  margin: 0 0 6px;
+  font-family: var(--ic-font-display);
+  font-size: 1.05rem;
+  font-style: italic;
+  color: var(--ic-ink);
+  line-height: 1.45;
+}
+
+.ic-blessing-item span {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--ic-primary);
+}
+
 .ic-eq-group {
   display: inline-flex;
   align-items: center;

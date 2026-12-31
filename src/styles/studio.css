@@ -880,6 +880,75 @@ body,
   cursor: not-allowed;
 }
 
+.st-music-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.st-music-vol-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.68rem;
+  color: var(--nl-muted);
+  font-weight: 600;
+}
+
+.st-music-vol-label input[type="range"] {
+  width: 66px;
+  accent-color: var(--nl-accent);
+}
+
+.st-music-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.68rem;
+  color: var(--nl-muted);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Host Dashboard Analytics Cards */
+.st-analytics-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.st-stat-card {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--nl-surface-alt);
+  border: 1px solid var(--nl-border);
+  text-align: center;
+}
+
+.st-stat-card strong {
+  display: block;
+  font-size: 1.25rem;
+  color: var(--nl-ink);
+  line-height: 1.1;
+}
+
+.st-stat-card span {
+  font-size: 0.68rem;
+  color: var(--nl-muted);
+  font-weight: 600;
+}
+
+.st-analytics-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
 /* Built-In Stock Art Strip */
 .st-art-strip {
   display: grid;

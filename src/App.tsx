@@ -2,6 +2,8 @@ import React, { Suspense, lazy, useEffect, useState } from "react";
 import {
   inviteConfigSchema,
   type AbuseReportInput,
+  type BlessingRecord,
+  type BlessingSubmission,
   type EventItem,
   type InviteConfig,
   type LockedInviteSummary,
@@ -19,6 +21,10 @@ const StudioApp = lazy(() =>
   import("./studio/StudioApp").then((m) => ({ default: m.StudioApp }))
 );
 
+const GalleryPage = lazy(() =>
+  import("./pages/GalleryPage").then((m) => ({ default: m.GalleryPage }))
+);
+
 declare global {
   interface Window {
     __INVITE_BOOTSTRAP__?: {
@@ -30,7 +36,7 @@ declare global {
 }
 
 interface RouteState {
-  mode: "studio" | "guest-hosted" | "guest-hash";
+  mode: "studio" | "gallery" | "guest-hosted" | "guest-hash";
   slug?: string;
   initialConfig?: InviteConfig;
   initialLocked?: LockedInviteSummary;
@@ -98,8 +104,17 @@ function resolveRoute(): RouteState {
     return { mode: "guest-hosted", slug: querySlug };
   }
 
+  if (/^\/(?:invite\/)?gallery\/?$/.test(window.location.pathname)) {
+    return { mode: "gallery" };
+  }
+
   const pathMatch = /^\/(?:invite|i)\/([a-z0-9-]{3,48})\/?$/.exec(window.location.pathname);
-  if (pathMatch?.[1] && pathMatch[1] !== "studio" && pathMatch[1] !== "create") {
+  if (
+    pathMatch?.[1] &&
+    pathMatch[1] !== "studio" &&
+    pathMatch[1] !== "create" &&
+    pathMatch[1] !== "gallery"
+  ) {
     return { mode: "guest-hosted", slug: pathMatch[1] };
   }
 
@@ -114,6 +129,7 @@ export const App: React.FC = () => {
   );
   const [offlineUnlocked, setOfflineUnlocked] = useState<boolean>(false);
   const [unlockToken, setUnlockToken] = useState<string>("");
+  const [blessings, setBlessings] = useState<BlessingRecord[]>([]);
   const [forgotModalOpen, setForgotModalOpen] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(
     route.mode === "guest-hosted" && !route.initialConfig && !route.initialLocked
@@ -131,6 +147,9 @@ export const App: React.FC = () => {
         if (!res.ok) {
           if (res.status === 451) {
             throw new Error("This invitation is currently under safety review.");
+          }
+          if (res.status === 410) {
+            throw new Error("This celebration has ended and its invitation was archived for privacy.");
           }
           throw new Error(
             res.status === 404
@@ -173,6 +192,50 @@ export const App: React.FC = () => {
       cancelled = true;
     };
   }, [route]);
+
+  // Load visible Blessings Wall once hosted invitation is unlocked/ready
+  useEffect(() => {
+    if (route.mode !== "guest-hosted" || !route.slug || !guestConfig?.blessingsEnabled) {
+      return;
+    }
+    let cancelled = false;
+    const headers: Record<string, string> = {};
+    if (unlockToken) headers["X-Unlock-Token"] = unlockToken;
+    fetch(apiUrl(`/invites/${encodeURIComponent(route.slug)}/blessings`), { headers })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { blessings?: BlessingRecord[] } | null) => {
+        if (!cancelled && data?.blessings) {
+          setBlessings(data.blessings);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [route.mode, route.slug, guestConfig?.blessingsEnabled, unlockToken]);
+
+  if (route.mode === "gallery") {
+    return (
+      <Suspense
+        fallback={
+          <div
+            style={{
+              minHeight: "100vh",
+              display: "grid",
+              placeItems: "center",
+              background: "#f4f6f9",
+              color: "#0f172a",
+              fontFamily: "Inter, system-ui, sans-serif",
+            }}
+          >
+            Loading 40 Luxury Examples Gallery…
+          </div>
+        }
+      >
+        <GalleryPage />
+      </Suspense>
+    );
+  }
 
   if (route.mode === "studio") {
     return (
@@ -417,6 +480,33 @@ export const App: React.FC = () => {
         }
       : undefined;
 
+  const handleSubmitBlessing =
+    route.mode === "guest-hosted" && route.slug
+      ? async (payload: BlessingSubmission) => {
+          const headers: Record<string, string> = { "Content-Type": "application/json" };
+          if (unlockToken) {
+            headers["X-Unlock-Token"] = unlockToken;
+          }
+          const res = await fetch(
+            apiUrl(`/invites/${encodeURIComponent(route.slug!)}/blessings`),
+            {
+              method: "POST",
+              headers,
+              body: JSON.stringify(payload),
+            }
+          );
+          const body = (await res.json().catch(() => ({}))) as {
+            ok?: boolean;
+            blessing?: BlessingRecord;
+            error?: string;
+          };
+          if (!res.ok || !body.ok) {
+            return { ok: false, error: body.error || "Could not post blessing right now." };
+          }
+          return { ok: true, blessing: body.blessing };
+        }
+      : undefined;
+
   return (
     <>
       <InviteRenderer
@@ -425,6 +515,8 @@ export const App: React.FC = () => {
         onUnlockEvent={handleUnlockHostedEvent}
         onSubmitRsvp={handleHostedRsvp}
         onReportAbuse={handleReportAbuse}
+        blessings={blessings}
+        onSubmitBlessing={handleSubmitBlessing}
         onOpenForgotPin={route.mode === "guest-hosted" ? () => setForgotModalOpen(true) : undefined}
       />
       {route.mode === "guest-hosted" && route.slug && (

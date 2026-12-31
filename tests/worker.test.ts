@@ -20,6 +20,7 @@ interface MockInviteRow {
   recovery_passphrase_hash: string;
   recovery_hint: string;
   pin_version: number;
+  expires_at: string;
   created_at: string;
   updated_at: string;
 }
@@ -33,7 +34,18 @@ function createMockEnv(): Env {
     status: "accept" | "decline";
     guest_count: number;
     attending_events_json: string;
+    dietary: string;
+    allergies: string;
+    shuttle_needed: number;
     note: string;
+    created_at: string;
+  }> = [];
+  const blessings: Array<{
+    id: string;
+    slug: string;
+    author_name: string;
+    message: string;
+    status: "visible" | "hidden";
     created_at: string;
   }> = [];
 
@@ -92,8 +104,9 @@ function createMockEnv(): Env {
               recovery_passphrase_hash: String(bound[11]),
               recovery_hint: String(bound[12]),
               pin_version: Number(bound[13]),
-              created_at: String(bound[14]),
-              updated_at: String(bound[14]),
+              expires_at: String(bound[14]),
+              created_at: String(bound[15]),
+              updated_at: String(bound[15]),
             });
           } else if (sql.includes("UPDATE invites SET views")) {
             const row = invites.get(String(bound[0]));
@@ -116,7 +129,7 @@ function createMockEnv(): Env {
               row.updated_at = String(bound[9]);
             }
           } else if (sql.includes("SET title = ?1")) {
-            const row = invites.get(String(bound[13]));
+            const row = invites.get(String(bound[14]));
             if (row) {
               row.title = String(bound[0]);
               row.occasion = String(bound[1]);
@@ -130,7 +143,8 @@ function createMockEnv(): Env {
               row.recovery_passphrase_hash = String(bound[9]);
               row.recovery_hint = String(bound[10]);
               row.pin_version = Number(bound[11]);
-              row.updated_at = String(bound[12]);
+              row.expires_at = String(bound[12]);
+              row.updated_at = String(bound[13]);
             }
           } else if (sql.includes("DELETE FROM invites")) {
             invites.delete(String(bound[0]));
@@ -142,9 +156,31 @@ function createMockEnv(): Env {
               status: String(bound[3]) as "accept" | "decline",
               guest_count: Number(bound[4]),
               attending_events_json: String(bound[5]),
-              note: String(bound[6]),
-              created_at: String(bound[7]),
+              dietary: String(bound[6]),
+              allergies: String(bound[7]),
+              shuttle_needed: Number(bound[8]),
+              note: String(bound[9]),
+              created_at: String(bound[10]),
             });
+          } else if (sql.includes("INSERT INTO blessings")) {
+            blessings.push({
+              id: String(bound[0]),
+              slug: String(bound[1]),
+              author_name: String(bound[2]),
+              message: String(bound[3]),
+              status: "visible",
+              created_at: String(bound[4]),
+            });
+          } else if (sql.includes("UPDATE blessings SET status")) {
+            const target = blessings.find(
+              (b) => b.id === String(bound[1]) && b.slug === String(bound[2])
+            );
+            if (target) target.status = String(bound[0]) as "visible" | "hidden";
+          } else if (sql.includes("DELETE FROM blessings")) {
+            const idx = blessings.findIndex(
+              (b) => b.id === String(bound[0]) && b.slug === String(bound[1])
+            );
+            if (idx >= 0) blessings.splice(idx, 1);
           } else if (sql.includes("INSERT OR IGNORE INTO abuse_reports")) {
             const slug = String(bound[1]);
             const reporterHash = String(bound[4]);
@@ -159,6 +195,15 @@ function createMockEnv(): Env {
           if (sql.includes("FROM rsvps")) {
             const slug = String(bound[0]);
             return { results: rsvps.filter((r) => r.slug === slug) as T[] };
+          }
+          if (sql.includes("FROM blessings")) {
+            const slug = String(bound[0]);
+            const onlyVisible = sql.includes("status = 'visible'");
+            return {
+              results: blessings.filter(
+                (b) => b.slug === slug && (!onlyVisible || b.status === "visible")
+              ) as T[],
+            };
           }
           return { results: [] as T[] };
         },
@@ -635,5 +680,201 @@ describe("Cloudflare Worker API, Server-Side PIN Gates, Per-Event PINs & Forgot-
       env
     );
     expect(okRes.status).toBe(201);
+  });
+
+  it("supports Raster WebP og:image, Host Edit-on-Any-Device, Dietary RSVP Analytics, Moderated Blessings Wall, Audio Upload, Auto-Archive & /gallery", async () => {
+    const env = createMockEnv();
+    const cfg = clonePreset("emerald-arch");
+    cfg.accessControl.invitePinEnabled = false;
+    cfg.events = cfg.events.map((e) => ({ ...e, pinEnabled: false, pin: "" }));
+    cfg.heroPhotoUrl = "/showcase/emerald-nikah-arch.webp";
+
+    const createRes = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/api/invites", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "11.0.0.1" },
+        body: JSON.stringify({ slug: "zain-amina-test", config: cfg }),
+      }),
+      env
+    );
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { manageToken: string };
+
+    // 1. Raster WebP og:image for WhatsApp/iMessage (not SVG!)
+    const ssrHtml = await (
+      await worker.fetch(new Request("https://navigatorslab.com/invite/zain-amina-test"), env)
+    ).text();
+    expect(ssrHtml).toContain(`property="og:image" content="https://navigatorslab.com/invite/showcase/emerald-nikah-arch.webp"`);
+    expect(ssrHtml).toContain(`property="og:image:type" content="image/webp"`);
+
+    // 2. Public /invite/gallery showcase SSR route
+    const galleryRes = await worker.fetch(new Request("https://navigatorslab.com/invite/gallery"), env);
+    expect(galleryRes.status).toBe(200);
+    const galleryHtml = await galleryRes.text();
+    expect(galleryHtml).toContain("40 Luxury Multi-Faith");
+    expect(galleryHtml).toContain("image/webp");
+
+    // 3. Load Published Invite back into Studio (Host Edit-on-Any-Device)
+    expect(
+      (
+        await worker.fetch(
+          new Request("https://navigatorslab.com/invite/api/invites/zain-amina-test/host-edit", {
+            headers: { "X-Manage-Token": "wrong-token" },
+          }),
+          env
+        )
+      ).status
+    ).toBe(403);
+    const hostEditRes = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/api/invites/zain-amina-test/host-edit", {
+        headers: { "X-Manage-Token": created.manageToken },
+      }),
+      env
+    );
+    expect(hostEditRes.status).toBe(200);
+    const hostEditBody = (await hostEditRes.json()) as { ok: boolean; config: { headline: string } };
+    expect(hostEditBody.config.headline).toBe("Zain & Amina");
+
+    // 4. RSVP with Dietary + Allergies + Shuttle + Per-Event Headcount Analytics
+    expect(
+      (
+        await worker.fetch(
+          new Request("https://navigatorslab.com/invite/api/invites/zain-amina-test/rsvp", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "CF-Connecting-IP": "11.0.0.2" },
+            body: JSON.stringify({
+              guestName: "Dr. & Mrs. Khan",
+              status: "accept",
+              guestCount: 4,
+              attendingEvents: ["Nikah Ceremony", "Grand Walima"],
+              dietary: "Halal",
+              allergies: "No tree nuts",
+              shuttleNeeded: true,
+              note: "Mubarak!",
+            }),
+          }),
+          env
+        )
+      ).status
+    ).toBe(201);
+
+    const ledgerRes = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/api/invites/zain-amina-test/rsvps", {
+        headers: { "X-Manage-Token": created.manageToken },
+      }),
+      env
+    );
+    expect(ledgerRes.status).toBe(200);
+    const ledger = (await ledgerRes.json()) as {
+      analytics: {
+        totalAttendingGuests: number;
+        shuttleGuests: number;
+        eventHeadcounts: Record<string, number>;
+        dietaryCounts: Record<string, number>;
+      };
+    };
+    expect(ledger.analytics.totalAttendingGuests).toBe(4);
+    expect(ledger.analytics.shuttleGuests).toBe(4);
+    expect(ledger.analytics.eventHeadcounts["Nikah Ceremony"]).toBe(4);
+    expect(ledger.analytics.dietaryCounts["Halal"]).toBe(4);
+
+    // 5. Moderated Blessings Wall (post, anti-spam reject, host hide)
+    expect(
+      (
+        await worker.fetch(
+          new Request("https://navigatorslab.com/invite/api/invites/zain-amina-test/blessings", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "CF-Connecting-IP": "11.0.0.3" },
+            body: JSON.stringify({ authorName: "Spam", message: "Visit https://evil.example now!" }),
+          }),
+          env
+        )
+      ).status
+    ).toBe(400);
+
+    const postBlessing = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/api/invites/zain-amina-test/blessings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "11.0.0.3" },
+        body: JSON.stringify({ authorName: "Uncle Tariq", message: "May your home be filled with barakah!" }),
+      }),
+      env
+    );
+    expect(postBlessing.status).toBe(201);
+    const posted = (await postBlessing.json()) as { blessing: { id: string } };
+
+    // Host hides blessing -> public GET returns 0, host GET returns 1 hidden
+    expect(
+      (
+        await worker.fetch(
+          new Request(
+            `https://navigatorslab.com/invite/api/invites/zain-amina-test/blessings/${posted.blessing.id}`,
+            {
+              method: "PATCH",
+              headers: {
+                "Content-Type": "application/json",
+                "X-Manage-Token": created.manageToken,
+              },
+              body: JSON.stringify({ status: "hidden" }),
+            }
+          ),
+          env
+        )
+      ).status
+    ).toBe(200);
+
+    const publicBless = (await (
+      await worker.fetch(
+        new Request("https://navigatorslab.com/invite/api/invites/zain-amina-test/blessings"),
+        env
+      )
+    ).json()) as { blessings: unknown[] };
+    expect(publicBless.blessings.length).toBe(0);
+
+    // 6. Custom Audio Upload magic-byte verification (rejects HTML, accepts ID3 MP3)
+    expect(
+      (
+        await worker.fetch(
+          new Request("https://navigatorslab.com/invite/api/upload-audio", {
+            method: "POST",
+            headers: { "CF-Connecting-IP": "11.0.0.4" },
+            body: new TextEncoder().encode("<html>not audio</html>"),
+          }),
+          env
+        )
+      ).status
+    ).toBe(400);
+    const validMp3 = new Uint8Array([0x49, 0x44, 0x33, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xfb]);
+    const okAudio = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/api/upload-audio", {
+        method: "POST",
+        headers: { "CF-Connecting-IP": "11.0.0.4" },
+        body: validMp3,
+      }),
+      env
+    );
+    expect(okAudio.status).toBe(201);
+
+    // 7. Privacy Auto-Archive: past event + 30 days expiry -> returns HTTP 410 Gone publicly!
+    const archivedCfg = clonePreset("cathedral-gold");
+    archivedCfg.accessControl.invitePinEnabled = false;
+    archivedCfg.events = archivedCfg.events.map((e) => ({ ...e, pinEnabled: false, pin: "" }));
+    archivedCfg.eventDateIso = "2020-01-01T12:00";
+    archivedCfg.autoArchiveDays = 30;
+    const archCreate = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/api/invites", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "11.0.0.5" },
+        body: JSON.stringify({ slug: "past-archived-demo", config: archivedCfg }),
+      }),
+      env
+    );
+    expect(archCreate.status).toBe(201);
+    expect(
+      (await worker.fetch(new Request("https://navigatorslab.com/invite/api/invites/past-archived-demo"), env)).status
+    ).toBe(410);
+    expect(
+      (await worker.fetch(new Request("https://navigatorslab.com/invite/past-archived-demo"), env)).status
+    ).toBe(410);
   });
 });

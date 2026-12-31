@@ -1,4 +1,4 @@
-import type { InviteConfig, RsvpSubmission } from "./schema";
+import type { BlessingSubmission, InviteConfig, RsvpSubmission } from "./schema";
 
 export type AbuseCategory =
   | "phishing"
@@ -52,6 +52,54 @@ export function isAllowedMapUrl(raw: string): boolean {
   } catch {
     return false;
   }
+}
+
+const ALLOWED_PHOTO_ALBUM_HOSTS = new Set([
+  "photos.google.com",
+  "photos.app.goo.gl",
+  "www.icloud.com",
+  "icloud.com",
+  "share.icloud.com",
+  "www.dropbox.com",
+  "dropbox.com",
+  "www.flickr.com",
+  "flickr.com",
+  "flic.kr",
+]);
+
+/**
+ * Strictly allows verified consumer photo-sharing services for Post-Event Photo Albums
+ * (Google Photos, iCloud Photos, Dropbox, Flickr, SmugMug) to prevent phishing redirects.
+ */
+export function isAllowedPhotoAlbumUrl(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return true;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.toLowerCase();
+    if (ALLOWED_PHOTO_ALBUM_HOSTS.has(host)) return true;
+    if (host.endsWith(".smugmug.com") && host.length > 13) return true;
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Strictly allows audio URLs hosted ONLY on InviteCraft's own built-in Google Lyria
+ * library or verified R2 audio uploads (blocks external tracking audio URLs).
+ */
+export function isAllowedAudioSource(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return true;
+  if (/^\/(?:invite\/)?music\/[a-z0-9_-]+\.mp3$/i.test(trimmed)) {
+    return true;
+  }
+  if (/^\/(?:invite\/)?api\/media\/audio\/[a-zA-Z0-9-]+\.(?:mp3|m4a)$/.test(trimmed)) {
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -187,10 +235,22 @@ export function auditInviteContent(config: InviteConfig, requestedSlug?: string)
     }
   }
 
+  // 3b. Verified Post-Event Photo Album & Custom Audio allowlists
+  if (config.postEventAlbumUrl && !isAllowedPhotoAlbumUrl(config.postEventAlbumUrl)) {
+    reasons.push("Post-Event Photo Album link must be a Google Photos, iCloud, Dropbox, Flickr, or SmugMug HTTPS URL.");
+    setCat("malicious_link");
+  }
+  if (config.customMusicUrl && !isAllowedAudioSource(config.customMusicUrl)) {
+    reasons.push("Custom audio track must be uploaded directly through InviteCraft.");
+    setCat("malicious_link");
+  }
+
   // 4. Scan all text fields for phishing/scam/XSS/arbitrary external URLs
   const textFields: Array<[string, string]> = [
     ["Headline", config.headline],
     ["Eyebrow", config.eyebrow],
+    ["Bilingual Header", config.bilingual?.secondaryHeader ?? ""],
+    ["Bilingual Subtitle", config.bilingual?.secondarySubtitle ?? ""],
     ["Partner / Host 1", config.partnerOne],
     ["Partner 1 Subtitle", config.partnerOneParents],
     ["Partner / Host 2", config.partnerTwo],
@@ -204,6 +264,7 @@ export function auditInviteContent(config: InviteConfig, requestedSlug?: string)
     ["Parking / Arrival Note", config.venueArrivalNote],
     ["Highlight Title", config.highlightTitle],
     ["Highlight Details", config.highlightDetails],
+    ["Post-Event Album Label", config.postEventAlbumLabel ?? ""],
     ["RSVP Prompt", config.rsvpPrompt],
     ["Invitation PIN Hint", config.accessControl?.invitePinHint ?? ""],
     ["Recovery Hint", config.accessControl?.recoveryHint ?? ""],
@@ -245,6 +306,26 @@ export function auditRsvpContent(submission: RsvpSubmission): ContentAuditResult
   const c1 = scanText("Guest Name", submission.guestName, false, reasons);
   if (c1) category = c1;
   const c2 = scanText("RSVP Note", submission.note, false, reasons);
+  if (c2 && !category) category = c2;
+  const c3 = scanText("Dietary / Allergies", `${submission.dietary ?? ""} ${submission.allergies ?? ""}`, false, reasons);
+  if (c3 && !category) category = c3;
+  return {
+    ok: reasons.length === 0,
+    riskScore: Math.min(100, reasons.length * 40),
+    category,
+    reasons,
+  };
+}
+
+/**
+ * Audits guestbook / blessings wall entries to stop spam, phishing links, or XSS.
+ */
+export function auditBlessingContent(submission: BlessingSubmission): ContentAuditResult {
+  const reasons: string[] = [];
+  let category: AbuseCategory | undefined;
+  const c1 = scanText("Author Name", submission.authorName, false, reasons);
+  if (c1) category = c1;
+  const c2 = scanText("Blessing Message", submission.message, false, reasons);
   if (c2 && !category) category = c2;
   return {
     ok: reasons.length === 0,

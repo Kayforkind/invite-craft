@@ -1,14 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import QRCode from "qrcode";
 import {
   ArrowLeft,
   ArrowRight,
+  Camera,
   Check,
   Code2,
   Copy,
   Download,
   Eye,
+  EyeOff,
+  FolderOpen,
   Github,
+  Globe,
+  Heart,
+  ImageDown,
   Images,
   KeyRound,
   Link2,
@@ -20,6 +25,7 @@ import {
   Palette,
   Play,
   Plus,
+  Printer,
   QrCode,
   RefreshCw,
   RotateCcw,
@@ -45,6 +51,7 @@ import {
   inviteConfigSchema,
   PARTICLE_STYLES,
   sanitizeSlug,
+  type BlessingRecord,
   type CoverStyle,
   type EventItem,
   type InviteConfig,
@@ -53,10 +60,16 @@ import {
   type MapDisplayMode,
   type MusicPreset,
   type ParticleStyle,
+  type RsvpAnalytics,
   type RsvpRecord,
   type ThemeId,
 } from "../../shared/schema";
-import { auditInviteContent, isAllowedMapUrl } from "../../shared/contentGuard";
+import { BILINGUAL_PRESETS, findBilingualPreset } from "../../shared/bilingualPresets";
+import {
+  auditInviteContent,
+  isAllowedMapUrl,
+  isAllowedPhotoAlbumUrl,
+} from "../../shared/contentGuard";
 import { LYRIA_TRACKS, resolveMusicTrack } from "../../shared/musicCatalog";
 import { generateRandomPin, isValidPin } from "../../shared/pinCrypto";
 import {
@@ -70,9 +83,14 @@ import {
 import { clonePreset, THEME_LIST, THEMES } from "../../shared/themes";
 import { encodeConfigToHash } from "../../shared/urlCodec";
 import { ForgotPinModal, saveToHostVault } from "../components/ForgotPinModal";
+import {
+  LoadPublishedInviteModal,
+  PersonalizedGuestLinksModal,
+} from "../components/HostToolsModals";
 import { AmbientChimePlayer } from "../engine/audioEngine";
 import { InviteRenderer, type InviteSectionId } from "../engine/InviteRenderer";
 import { generateStandaloneHtml } from "../engine/htmlExporter";
+import { generateStoryCardBlob } from "../engine/storyCardExporter";
 import { processImageToWebp } from "../engine/webpProcessor";
 import { apiUrl } from "../lib/apiBase";
 import "../styles/studio.css";
@@ -278,24 +296,40 @@ export const StudioApp: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    studioAudioRef.current?.setPreset(config.musicPreset);
-    if (!config.features.ambientMusic || config.musicPreset === "none") {
+    studioAudioRef.current?.setVolume(config.musicVolume ?? 0.68);
+  }, [config.musicVolume]);
+
+  useEffect(() => {
+    studioAudioRef.current?.setPreset(config.musicPreset, config.customMusicUrl ?? "");
+    if (!config.features.ambientMusic || (!config.customMusicUrl?.trim() && config.musicPreset === "none")) {
       studioAudioRef.current?.stop();
       setStudioAudioPlaying(false);
     }
-  }, [config.musicPreset, config.features.ambientMusic]);
+  }, [config.musicPreset, config.customMusicUrl, config.features.ambientMusic]);
 
   const handleToggleStudioAudio = () => {
-    if (!studioAudioRef.current || config.musicPreset === "none") return;
+    if (!studioAudioRef.current || (!config.customMusicUrl?.trim() && config.musicPreset === "none")) return;
     if (!config.features.ambientMusic) {
       setConfig((prev) => ({
         ...prev,
         features: { ...prev.features, ambientMusic: true },
       }));
     }
-    const playing = studioAudioRef.current.toggle(config.musicPreset);
+    const playing = studioAudioRef.current.toggle(
+      config.musicPreset,
+      config.customMusicUrl ?? "",
+      config.musicVolume ?? 0.68
+    );
     setStudioAudioPlaying(playing);
   };
+
+  const [audioUploading, setAudioUploading] = useState(false);
+  const [storyCardBusy, setStoryCardBusy] = useState(false);
+  const [loadInviteModalOpen, setLoadInviteModalOpen] = useState(false);
+  const [guestLinksModalOpen, setGuestLinksModalOpen] = useState(false);
+  const [hostDashTab, setHostDashTab] = useState<"rsvps" | "blessings">("rsvps");
+  const [rsvpAnalytics, setRsvpAnalytics] = useState<RsvpAnalytics | null>(null);
+  const [hostBlessings, setHostBlessings] = useState<BlessingRecord[]>([]);
 
   // Publishing & sharing state
   const [hosted, setHosted] = useState<HostedState | null>(() => {
@@ -414,10 +448,13 @@ export const StudioApp: React.FC = () => {
   useEffect(() => {
     if (!qrModalOpen) return;
     let cancelled = false;
-    void Promise.all([
-      QRCode.toString(effectiveShareUrl, { type: "svg", width: 220, margin: 2 }),
-      QRCode.toDataURL(effectiveShareUrl, { width: 512, margin: 2 }),
-    ])
+    void import("qrcode")
+      .then((mod) =>
+        Promise.all([
+          mod.default.toString(effectiveShareUrl, { type: "svg", width: 220, margin: 2 }),
+          mod.default.toDataURL(effectiveShareUrl, { width: 512, margin: 2 }),
+        ])
+      )
       .then(([svg, png]) => {
         if (!cancelled) {
           setQrSvg(svg);
@@ -627,30 +664,158 @@ export const StudioApp: React.FC = () => {
     showToast(`Exported standalone ${slug}-invite.html`);
   };
 
+  const handleUploadCustomAudio = async (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 2_000_000) {
+      showToast("Audio clip must be under 2.0 MB (MP3 or M4A).");
+      return;
+    }
+    setAudioUploading(true);
+    try {
+      const buf = await file.arrayBuffer();
+      const res = await fetch(apiUrl("/upload-audio"), {
+        method: "POST",
+        headers: { "Content-Type": file.type || "audio/mpeg" },
+        body: buf,
+      });
+      const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string; bytes?: number };
+      if (!res.ok || !data.url) {
+        showToast(data.error || "Could not upload custom audio (requires hosted mode).");
+        return;
+      }
+      setConfig((prev) => ({
+        ...prev,
+        customMusicUrl: data.url!,
+        features: { ...prev.features, ambientMusic: true },
+      }));
+      showToast(`Uploaded custom soundtrack (${Math.round((data.bytes ?? file.size) / 1024)} KB)`);
+    } catch {
+      showToast("Audio upload failed. Use built-in Google Lyria tracks in offline mode.");
+    } finally {
+      setAudioUploading(false);
+    }
+  };
+
+  const handleExportStoryCard = async () => {
+    if (!safetyAudit.ok) {
+      showToast(`Safety Filter: ${safetyAudit.reasons[0] ?? "Resolve flagged items first."}`);
+      return;
+    }
+    setStoryCardBusy(true);
+    try {
+      const blob = await generateStoryCardBlob(config, effectiveShareUrl);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const slug = sanitizeSlug(config.headline) || "invitation";
+      a.href = url;
+      a.download = `${slug}-save-the-date-9x16.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast("Downloaded 1080×1920 9:16 Save-the-Date Story Card!");
+    } catch {
+      showToast("Could not render 9:16 Save-the-Date card.");
+    } finally {
+      setStoryCardBusy(false);
+    }
+  };
+
   const handleOpenRsvps = async () => {
     setRsvpModalOpen(true);
     if (!hosted || hosted.mode !== "hosted" || !hosted.manageToken) {
       setRsvps([]);
+      setRsvpAnalytics(null);
+      setHostBlessings([]);
       return;
     }
     setRsvpsLoading(true);
     try {
-      const res = await fetch(apiUrl(`/invites/${hosted.slug}/rsvps`), {
-        headers: { "X-Manage-Token": hosted.manageToken },
-      });
-      if (res.ok) {
-        const data = (await res.json()) as { rsvps: RsvpRecord[] };
+      const [rsvpRes, blessRes] = await Promise.all([
+        fetch(apiUrl(`/invites/${hosted.slug}/rsvps`), {
+          headers: { "X-Manage-Token": hosted.manageToken },
+        }),
+        fetch(apiUrl(`/invites/${hosted.slug}/blessings`), {
+          headers: { "X-Manage-Token": hosted.manageToken },
+        }),
+      ]);
+      if (rsvpRes.ok) {
+        const data = (await rsvpRes.json()) as {
+          rsvps: RsvpRecord[];
+          analytics?: RsvpAnalytics;
+        };
         setRsvps(data.rsvps ?? []);
+        setRsvpAnalytics(data.analytics ?? null);
+      }
+      if (blessRes.ok) {
+        const bData = (await blessRes.json()) as { blessings?: BlessingRecord[] };
+        setHostBlessings(bData.blessings ?? []);
       }
     } catch {
       setRsvps([]);
+      setRsvpAnalytics(null);
+      setHostBlessings([]);
     } finally {
       setRsvpsLoading(false);
     }
   };
 
+  const handleModerateBlessing = async (
+    blessingId: string,
+    action: "hide" | "show" | "delete"
+  ) => {
+    if (!hosted || hosted.mode !== "hosted" || !hosted.manageToken) return;
+    try {
+      const res = await fetch(
+        apiUrl(`/invites/${hosted.slug}/blessings/${encodeURIComponent(blessingId)}`),
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Manage-Token": hosted.manageToken,
+          },
+          body: JSON.stringify(
+            action === "delete"
+              ? { delete: true }
+              : { status: action === "hide" ? "hidden" : "visible" }
+          ),
+        }
+      );
+      if (res.ok) {
+        setHostBlessings((prev) =>
+          action === "delete"
+            ? prev.filter((b) => b.id !== blessingId)
+            : prev.map((b) =>
+                b.id === blessingId
+                  ? { ...b, status: action === "hide" ? "hidden" : "visible" }
+                  : b
+              )
+        );
+        showToast(
+          action === "delete"
+            ? "Removed blessing."
+            : action === "hide"
+            ? "Hidden from guest wall."
+            : "Restored to guest wall."
+        );
+      }
+    } catch {
+      showToast("Could not update blessing.");
+    }
+  };
+
   const handleExportRsvpCsv = () => {
-    const header = ["Guest Name", "Status", "Guests", "Events", "Note", "Submitted At"];
+    const header = [
+      "Guest Name",
+      "Status",
+      "Guests",
+      "Events",
+      "Dietary",
+      "Allergies",
+      "Shuttle",
+      "Note",
+      "Submitted At",
+    ];
     const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
     const rows = rsvps.map((r) =>
       [
@@ -658,6 +823,9 @@ export const StudioApp: React.FC = () => {
         r.status === "accept" ? "Accepts" : "Declines",
         r.guestCount,
         r.attendingEvents.join("; "),
+        r.dietary || "",
+        r.allergies || "",
+        r.shuttleNeeded ? "Yes" : "No",
         r.note,
         r.createdAt,
       ]
@@ -674,6 +842,34 @@ export const StudioApp: React.FC = () => {
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
+  };
+
+  const handlePrintSeatingSummary = () => {
+    const win = window.open("", "_blank", "width=860,height=720");
+    if (!win) {
+      showToast("Allow pop-ups to open the printable seating summary.");
+      return;
+    }
+    const esc = (s: string) =>
+      s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const eventRows = Object.entries(rsvpAnalytics?.eventHeadcounts ?? {})
+      .map(([k, v]) => `<li><strong>${esc(k)}:</strong> ${v} guests</li>`)
+      .join("");
+    const dietRows = Object.entries(rsvpAnalytics?.dietaryCounts ?? {})
+      .map(([k, v]) => `<li><strong>${esc(k)}:</strong> ${v} guests</li>`)
+      .join("");
+    const guestRows = rsvps
+      .filter((r) => r.status === "accept")
+      .map(
+        (r) =>
+          `<tr><td>${esc(r.guestName)}</td><td>${r.guestCount}</td><td>${esc(r.attendingEvents.join(", "))}</td><td>${esc([r.dietary, r.allergies].filter(Boolean).join(" · ") || "—")}</td><td>${r.shuttleNeeded ? "Yes" : "No"}</td></tr>`
+      )
+      .join("");
+    win.document.write(
+      `<!doctype html><html><head><title>${esc(config.headline)} — Seating & Catering Summary</title><style>body{font-family:system-ui,sans-serif;padding:28px;color:#0f172a}h1{margin:0 0 6px}table{width:100%;border-collapse:collapse;margin-top:16px;font-size:13px}th,td{border:1px solid #cbd5e1;padding:7px 9px;text-align:left}th{background:#f1f5f9}.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:14px 0}</style></head><body><h1>${esc(config.headline)} — Seating &amp; Catering Summary</h1><p>${esc(config.occasion)} · Total Attending: <strong>${rsvpAnalytics?.totalAttendingGuests ?? 0}</strong> · Shuttle Guests: <strong>${rsvpAnalytics?.shuttleGuests ?? 0}</strong></p><div class="grid"><div><h3>Per-Event Headcount</h3><ul>${eventRows || "<li>No event totals yet</li>"}</ul></div><div><h3>Dietary Breakdown</h3><ul>${dietRows || "<li>No dietary notes yet</li>"}</ul></div></div><table><thead><tr><th>Guest / Family</th><th>Seats</th><th>Events</th><th>Dietary &amp; Allergies</th><th>Shuttle</th></tr></thead><tbody>${guestRows}</tbody></table></body></html>`
+    );
+    win.document.close();
+    win.print();
   };
 
   const handleAddEvent = () => {
@@ -812,6 +1008,17 @@ export const StudioApp: React.FC = () => {
             <span>NavigatorsLab</span>
           </a>
           <span className="st-pill-badge">Invite Studio</span>
+          <a
+            className="st-gh-badge"
+            href={
+              typeof window !== "undefined" && window.location.pathname.startsWith("/invite")
+                ? "/invite/gallery"
+                : "/gallery"
+            }
+          >
+            <Images size={13} />
+            <span>Gallery</span>
+          </a>
           <a
             className="st-gh-badge"
             href="https://github.com/Kayforkind/invite-craft"
@@ -964,13 +1171,13 @@ export const StudioApp: React.FC = () => {
                   </button>
                 </div>
 
-                {/* Google Lyria Soundtrack Selector + Live Studio Audition */}
+                {/* Google Lyria Soundtrack Selector + Volume, Quiet Mode & Custom Upload */}
                 <div className="st-music-box">
                   <div className="st-music-head">
                     <span className="st-music-badge">
-                      <Music2 size={12} /> Google Lyria Soundtrack
+                      <Music2 size={12} /> {config.customMusicUrl ? "Custom Host Audio" : "Google Lyria Soundtrack"}
                     </span>
-                    {selectedLyriaTrack && (
+                    {!config.customMusicUrl && selectedLyriaTrack && (
                       <span className="st-card-sub">{selectedLyriaTrack.instruments}</span>
                     )}
                   </div>
@@ -981,14 +1188,15 @@ export const StudioApp: React.FC = () => {
                       value={selectedLyriaTrack ? selectedLyriaTrack.id : "none"}
                       onChange={(e) => {
                         const val = e.target.value as MusicPreset;
-                        updateConfig("musicPreset", val);
-                        if (val !== "none" && !config.features.ambientMusic) {
-                          setConfig((prev) => ({
-                            ...prev,
-                            musicPreset: val,
-                            features: { ...prev.features, ambientMusic: true },
-                          }));
-                        }
+                        setConfig((prev) => ({
+                          ...prev,
+                          musicPreset: val,
+                          customMusicUrl: "",
+                          features:
+                            val !== "none"
+                              ? { ...prev.features, ambientMusic: true }
+                              : prev.features,
+                        }));
                       }}
                     >
                       {LYRIA_TRACKS.map((track) => (
@@ -1001,12 +1209,52 @@ export const StudioApp: React.FC = () => {
                     <button
                       type="button"
                       className={`st-music-preview-btn ${studioAudioPlaying ? "is-playing" : ""}`}
-                      disabled={!selectedLyriaTrack}
+                      disabled={!selectedLyriaTrack && !config.customMusicUrl}
                       onClick={handleToggleStudioAudio}
                     >
                       {studioAudioPlaying ? <Square size={12} /> : <Play size={12} />}
                       {studioAudioPlaying ? "Stop" : "Listen"}
                     </button>
+                  </div>
+                  <div className="st-music-controls">
+                    <label className="st-music-vol-label">
+                      <span>Vol {Math.round((config.musicVolume ?? 0.68) * 100)}%</span>
+                      <input
+                        type="range"
+                        min={0.15}
+                        max={1}
+                        step={0.05}
+                        value={config.musicVolume ?? 0.68}
+                        onChange={(e) => updateConfig("musicVolume", Number(e.target.value))}
+                      />
+                    </label>
+                    <label className="st-music-check">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(config.musicStartMuted)}
+                        onChange={(e) => updateConfig("musicStartMuted", e.target.checked)}
+                      />
+                      <span>Start muted</span>
+                    </label>
+                    <label className="st-small-btn" style={{ cursor: "pointer", padding: "3px 7px", fontSize: "0.68rem" }}>
+                      <Upload size={11} /> {audioUploading ? "Uploading..." : "MP3/M4A"}
+                      <input
+                        type="file"
+                        accept=".mp3,.m4a,audio/mpeg,audio/mp4"
+                        style={{ display: "none" }}
+                        onChange={(e) => void handleUploadCustomAudio(e.target.files?.[0])}
+                      />
+                    </label>
+                    {config.customMusicUrl && (
+                      <button
+                        type="button"
+                        className="st-small-btn"
+                        style={{ padding: "3px 7px", fontSize: "0.68rem" }}
+                        onClick={() => updateConfig("customMusicUrl", "")}
+                      >
+                        Reset
+                      </button>
+                    )}
                   </div>
                 </div>
               </section>
@@ -1440,6 +1688,91 @@ export const StudioApp: React.FC = () => {
                           }
                         />
                       </label>
+                    </div>
+
+                    {/* Bilingual & RTL Script Header Controls */}
+                    <div className="st-pin-box" style={{ background: "var(--nl-surface-alt)", borderColor: "var(--nl-border)" }}>
+                      <label className="st-label">
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                          <Globe size={12} /> Bilingual &amp; RTL Script Header
+                        </span>
+                        <select
+                          className="st-select"
+                          value={config.bilingual?.presetId ?? "none"}
+                          onChange={(e) => {
+                            const preset = findBilingualPreset(e.target.value);
+                            if (!preset || preset.id === "none") {
+                              updateConfig("bilingual", {
+                                enabled: false,
+                                presetId: "none",
+                                dir: "ltr",
+                                secondaryHeader: "",
+                                secondarySubtitle: "",
+                              });
+                            } else {
+                              updateConfig("bilingual", {
+                                enabled: true,
+                                presetId: preset.id,
+                                dir: preset.dir,
+                                secondaryHeader: preset.header,
+                                secondarySubtitle: preset.subtitle,
+                              });
+                            }
+                          }}
+                        >
+                          {BILINGUAL_PRESETS.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      {config.bilingual?.enabled && (
+                        <>
+                          <input
+                            className="st-input"
+                            dir={config.bilingual.dir}
+                            value={config.bilingual.secondaryHeader}
+                            maxLength={120}
+                            onChange={(e) =>
+                              updateConfig("bilingual", {
+                                ...config.bilingual,
+                                secondaryHeader: e.target.value,
+                              })
+                            }
+                            placeholder="Secondary script header"
+                          />
+                          <div className="st-field-row">
+                            <input
+                              className="st-input"
+                              dir={config.bilingual.dir}
+                              value={config.bilingual.secondarySubtitle}
+                              maxLength={160}
+                              onChange={(e) =>
+                                updateConfig("bilingual", {
+                                  ...config.bilingual,
+                                  secondarySubtitle: e.target.value,
+                                })
+                              }
+                              placeholder="Optional blessing subtitle"
+                            />
+                            <select
+                              className="st-select"
+                              aria-label="Text direction"
+                              value={config.bilingual.dir}
+                              onChange={(e) =>
+                                updateConfig("bilingual", {
+                                  ...config.bilingual,
+                                  dir: e.target.value === "rtl" ? "rtl" : "ltr",
+                                })
+                              }
+                            >
+                              <option value="rtl">RTL (Arabic/Urdu/Hebrew)</option>
+                              <option value="ltr">LTR (Hindi/Chinese/Latin)</option>
+                            </select>
+                          </div>
+                        </>
+                      )}
                     </div>
                   </div>
                 </section>
@@ -1949,6 +2282,92 @@ export const StudioApp: React.FC = () => {
                         placeholder={sanitizeSlug(config.headline) || "aarav-ananya"}
                       />
                     </label>
+
+                    {/* Dietary, Shuttle, Blessings Wall, Post-Event Photo Keepsake & Auto-Archive */}
+                    <div className="st-pin-box" style={{ background: "var(--nl-surface-alt)", borderColor: "var(--nl-border)" }}>
+                      <div
+                        className="st-toggle-row"
+                        onClick={() => updateConfig("rsvpCollectDietary", !config.rsvpCollectDietary)}
+                      >
+                        <span style={{ fontSize: "0.75rem", fontWeight: 600 }}>
+                          Collect Dietary Preference (Halal/Kosher/Veg) &amp; Allergies
+                        </span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={config.rsvpCollectDietary}
+                          className={`st-switch ${config.rsvpCollectDietary ? "is-on" : ""}`}
+                        />
+                      </div>
+                      <div
+                        className="st-toggle-row"
+                        onClick={() => updateConfig("rsvpCollectShuttle", !config.rsvpCollectShuttle)}
+                      >
+                        <span style={{ fontSize: "0.75rem", fontWeight: 600 }}>
+                          Ask Guests if Hotel Shuttle Needed
+                        </span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={config.rsvpCollectShuttle}
+                          className={`st-switch ${config.rsvpCollectShuttle ? "is-on" : ""}`}
+                        />
+                      </div>
+                      <div
+                        className="st-toggle-row"
+                        onClick={() => updateConfig("blessingsEnabled", !config.blessingsEnabled)}
+                      >
+                        <span style={{ fontSize: "0.75rem", fontWeight: 600 }}>
+                          Enable Moderated Blessings &amp; Wishes Wall
+                        </span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={config.blessingsEnabled}
+                          className={`st-switch ${config.blessingsEnabled ? "is-on" : ""}`}
+                        />
+                      </div>
+                      <label className="st-label">
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                          <Camera size={12} /> Post-Event Photo Album Link (Google Photos / iCloud / Dropbox)
+                        </span>
+                        <input
+                          className="st-input"
+                          value={config.postEventAlbumUrl}
+                          onChange={(e) => updateConfig("postEventAlbumUrl", e.target.value)}
+                          placeholder="https://photos.app.goo.gl/..."
+                        />
+                        {config.postEventAlbumUrl && (
+                          <span
+                            style={{
+                              fontSize: "0.7rem",
+                              color: isAllowedPhotoAlbumUrl(config.postEventAlbumUrl) ? "#059669" : "#b91c1c",
+                            }}
+                          >
+                            {isAllowedPhotoAlbumUrl(config.postEventAlbumUrl)
+                              ? "✓ Verified photo album host"
+                              : "✗ Only Google Photos, iCloud, Dropbox, Flickr, or SmugMug HTTPS URLs allowed"}
+                          </span>
+                        )}
+                      </label>
+                      <label className="st-label">
+                        Privacy Auto-Archive After Event Date
+                        <select
+                          className="st-select"
+                          value={config.autoArchiveDays}
+                          onChange={(e) =>
+                            updateConfig(
+                              "autoArchiveDays",
+                              Number(e.target.value) as 0 | 30 | 90
+                            )
+                          }
+                        >
+                          <option value={0}>Keep Online Indefinitely (Default)</option>
+                          <option value={30}>Auto-Archive 30 Days After Event</option>
+                          <option value={90}>Auto-Archive 90 Days After Event</option>
+                        </select>
+                      </label>
+                    </div>
                     <div className="st-pin-box">
                       <div
                         className="st-toggle-row"
@@ -2089,6 +2508,13 @@ export const StudioApp: React.FC = () => {
               <button
                 type="button"
                 className="st-small-btn"
+                onClick={() => setLoadInviteModalOpen(true)}
+              >
+                <FolderOpen size={13} /> Load Invite
+              </button>
+              <button
+                type="button"
+                className="st-small-btn"
                 onClick={() => setForgotPinModalOpen(true)}
               >
                 <KeyRound size={13} /> Reset PINs
@@ -2105,7 +2531,7 @@ export const StudioApp: React.FC = () => {
                 className="st-small-btn"
                 onClick={() => void handleOpenRsvps()}
               >
-                <Users size={13} /> Host RSVPs
+                <Users size={13} /> Host Dashboard
               </button>
             </div>
           </div>
@@ -2204,6 +2630,19 @@ export const StudioApp: React.FC = () => {
               <Share2 size={14} />
               WhatsApp
             </a>
+            <button type="button" className="st-share-btn" onClick={() => setGuestLinksModalOpen(true)}>
+              <Users size={14} />
+              Guest Links
+            </button>
+            <button
+              type="button"
+              className="st-share-btn"
+              disabled={storyCardBusy}
+              onClick={() => void handleExportStoryCard()}
+            >
+              <ImageDown size={14} />
+              {storyCardBusy ? "Rendering..." : "9:16 Card"}
+            </button>
             <button type="button" className="st-share-btn" onClick={() => setQrModalOpen(true)}>
               <QrCode size={14} />
               QR Code
@@ -2381,6 +2820,24 @@ export const StudioApp: React.FC = () => {
                 <a className="st-share-btn" href={whatsappUrl} target="_blank" rel="noopener noreferrer">
                   Share on WhatsApp
                 </a>
+                <button
+                  type="button"
+                  className="st-share-btn"
+                  onClick={() => {
+                    setPublishModalOpen(false);
+                    setGuestLinksModalOpen(true);
+                  }}
+                >
+                  <Users size={14} /> Personalized Guest Links
+                </button>
+                <button
+                  type="button"
+                  className="st-share-btn"
+                  disabled={storyCardBusy}
+                  onClick={() => void handleExportStoryCard()}
+                >
+                  <ImageDown size={14} /> 9:16 Story Card
+                </button>
               </div>
             </div>
 
@@ -2511,66 +2968,214 @@ export const StudioApp: React.FC = () => {
         </div>
       )}
 
-      {/* Host RSVP Dashboard Modal */}
+      {/* Load Published Invite Modal (Edit from Any Device) */}
+      <LoadPublishedInviteModal
+        open={loadInviteModalOpen}
+        onClose={() => setLoadInviteModalOpen(false)}
+        onLoaded={({ slug, shareUrl, manageToken, config: loadedCfg }) => {
+          setConfig(loadedCfg);
+          setCustomSlugInput(slug);
+          const nextHosted: HostedState = {
+            slug,
+            shareUrl,
+            manageToken,
+            mode: "hosted",
+          };
+          setHosted(nextHosted);
+          localStorage.setItem(STORAGE_HOSTED_KEY, JSON.stringify(nextHosted));
+          setCoverResetKey((k) => k + 1);
+          showToast(`Loaded "${loadedCfg.headline}" — make edits and click Update Link!`);
+        }}
+      />
+
+      {/* Personalized Guest Magic Links & Bulk CSV Generator Modal */}
+      <PersonalizedGuestLinksModal
+        open={guestLinksModalOpen}
+        baseUrl={effectiveShareUrl}
+        config={config}
+        onClose={() => setGuestLinksModalOpen(false)}
+        onToast={showToast}
+      />
+
+      {/* Host Dashboard Modal (RSVPs + Per-Event Headcounts + Dietary Analytics + Blessings Moderation) */}
       {rsvpModalOpen && (
-        <div className="st-modal-bg" role="dialog" aria-modal="true" aria-label="Host RSVP Dashboard">
-          <div className="st-modal">
+        <div className="st-modal-bg" role="dialog" aria-modal="true" aria-label="Host Dashboard">
+          <div className="st-modal is-wide" style={{ maxWidth: "780px" }}>
             <div className="st-modal-head">
-              <h2>Live Guest RSVPs</h2>
+              <h2>Host Dashboard · RSVPs &amp; Blessings</h2>
               <button type="button" className="st-icon-btn" onClick={() => setRsvpModalOpen(false)}>
                 <X size={16} />
               </button>
             </div>
             {!hosted || hosted.mode !== "hosted" ? (
               <p style={{ fontSize: "0.84rem", color: "var(--nl-muted)" }}>
-                Publish a hosted NavigatorsLab link first using <strong>Publish Link</strong> to collect and
-                track real-time guest RSVPs right here.
+                Publish a hosted NavigatorsLab link first (or click <strong>Load Invite</strong> with your Host Key)
+                to track real-time RSVPs, dietary counts, per-event headcounts, and moderate your Blessings Wall.
               </p>
             ) : rsvpsLoading ? (
-              <p style={{ fontSize: "0.84rem", color: "var(--nl-muted)" }}>Loading RSVPs…</p>
+              <p style={{ fontSize: "0.84rem", color: "var(--nl-muted)" }}>Loading host ledger…</p>
             ) : (
               <>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px" }}>
-                  <div style={{ fontSize: "0.82rem" }}>
-                    <strong>
-                      {rsvps
-                        .filter((r) => r.status === "accept")
-                        .reduce((sum, r) => sum + r.guestCount, 0)}
-                    </strong>{" "}
-                    Attending ·{" "}
-                    <strong>{rsvps.filter((r) => r.status === "decline").length}</strong> Declined
-                  </div>
-                  {rsvps.length > 0 && (
-                    <button type="button" className="st-small-btn" onClick={handleExportRsvpCsv}>
-                      <Download size={13} /> Export CSV
-                    </button>
-                  )}
+                <div className="st-subtabs" style={{ marginBottom: "12px" }}>
+                  <button
+                    type="button"
+                    className={`st-subtab ${hostDashTab === "rsvps" ? "is-active" : ""}`}
+                    onClick={() => setHostDashTab("rsvps")}
+                  >
+                    <Users size={12} style={{ display: "inline", marginRight: "4px" }} />
+                    RSVPs &amp; Analytics ({rsvps.length})
+                  </button>
+                  <button
+                    type="button"
+                    className={`st-subtab ${hostDashTab === "blessings" ? "is-active" : ""}`}
+                    onClick={() => setHostDashTab("blessings")}
+                  >
+                    <Heart size={12} style={{ display: "inline", marginRight: "4px" }} />
+                    Blessings Moderation ({hostBlessings.length})
+                  </button>
                 </div>
-                {rsvps.length === 0 ? (
-                  <p style={{ fontSize: "0.82rem", color: "var(--nl-muted)", marginTop: "14px" }}>
-                    No guest responses yet. Share your link to start collecting RSVPs!
+
+                {hostDashTab === "rsvps" ? (
+                  <>
+                    <div className="st-analytics-strip">
+                      <div className="st-stat-card">
+                        <strong>{rsvpAnalytics?.totalAttendingGuests ?? 0}</strong>
+                        <span>Attending Guests</span>
+                      </div>
+                      <div className="st-stat-card">
+                        <strong>{rsvpAnalytics?.acceptedResponses ?? 0}</strong>
+                        <span>Accepted Parties</span>
+                      </div>
+                      <div className="st-stat-card">
+                        <strong>{rsvpAnalytics?.declinedResponses ?? 0}</strong>
+                        <span>Declined</span>
+                      </div>
+                      <div className="st-stat-card">
+                        <strong>{rsvpAnalytics?.shuttleGuests ?? 0}</strong>
+                        <span>Shuttle Seats</span>
+                      </div>
+                    </div>
+
+                    {rsvpAnalytics &&
+                      (Object.keys(rsvpAnalytics.eventHeadcounts).length > 0 ||
+                        Object.keys(rsvpAnalytics.dietaryCounts).length > 0) && (
+                        <div className="st-analytics-grid">
+                          <div className="st-item-card">
+                            <strong style={{ fontSize: "0.74rem", color: "var(--nl-muted)" }}>
+                              PER-EVENT HEADCOUNT
+                            </strong>
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginTop: "4px" }}>
+                              {Object.entries(rsvpAnalytics.eventHeadcounts).map(([evTitle, count]) => (
+                                <span key={evTitle} className="st-pin-badge">
+                                  {evTitle}: {count}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                          <div className="st-item-card">
+                            <strong style={{ fontSize: "0.74rem", color: "var(--nl-muted)" }}>
+                              DIETARY BREAKDOWN
+                            </strong>
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginTop: "4px" }}>
+                              {Object.entries(rsvpAnalytics.dietaryCounts).map(([diet, count]) => (
+                                <span key={diet} className="st-pin-badge">
+                                  {diet}: {count}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                    <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", margin: "10px 0" }}>
+                      {rsvps.length > 0 && (
+                        <>
+                          <button type="button" className="st-small-btn" onClick={handlePrintSeatingSummary}>
+                            <Printer size={13} /> Print Seating Summary
+                          </button>
+                          <button type="button" className="st-small-btn" onClick={handleExportRsvpCsv}>
+                            <Download size={13} /> Export Full CSV
+                          </button>
+                        </>
+                      )}
+                    </div>
+
+                    {rsvps.length === 0 ? (
+                      <p style={{ fontSize: "0.82rem", color: "var(--nl-muted)", marginTop: "14px" }}>
+                        No guest responses yet. Share your link to start collecting RSVPs!
+                      </p>
+                    ) : (
+                      <div style={{ overflowX: "auto" }}>
+                        <table className="st-rsvp-table">
+                          <thead>
+                            <tr>
+                              <th>Guest</th>
+                              <th>Status</th>
+                              <th>Seats</th>
+                              <th>Dietary / Allergies</th>
+                              <th>Note</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {rsvps.map((r) => (
+                              <tr key={r.id}>
+                                <td>
+                                  <strong>{r.guestName}</strong>
+                                  {r.shuttleNeeded && <div style={{ fontSize: "0.68rem", color: "var(--nl-accent)" }}>Shuttle needed</div>}
+                                </td>
+                                <td>{r.status === "accept" ? "Accepts" : "Declines"}</td>
+                                <td>{r.status === "accept" ? r.guestCount : "—"}</td>
+                                <td>{[r.dietary, r.allergies].filter(Boolean).join(" · ") || "—"}</td>
+                                <td>{r.note || "—"}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </>
+                ) : hostBlessings.length === 0 ? (
+                  <p style={{ fontSize: "0.82rem", color: "var(--nl-muted)" }}>
+                    No guestbook blessings yet. Guests can leave wishes directly below the RSVP card.
                   </p>
                 ) : (
-                  <table className="st-rsvp-table">
-                    <thead>
-                      <tr>
-                        <th>Guest</th>
-                        <th>Status</th>
-                        <th>Count</th>
-                        <th>Note</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rsvps.map((r) => (
-                        <tr key={r.id}>
-                          <td>{r.guestName}</td>
-                          <td>{r.status === "accept" ? "Accepts" : "Declines"}</td>
-                          <td>{r.status === "accept" ? r.guestCount : "—"}</td>
-                          <td>{r.note || "—"}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "8px", maxHeight: "360px", overflowY: "auto" }}>
+                    {hostBlessings.map((b) => (
+                      <div key={b.id} className="st-item-card" style={{ opacity: b.status === "hidden" ? 0.6 : 1 }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "10px" }}>
+                          <div>
+                            <strong style={{ fontSize: "0.82rem" }}>{b.authorName}</strong>{" "}
+                            <span className="st-pin-badge">{b.status}</span>
+                            <p style={{ margin: "4px 0 0", fontSize: "0.82rem", color: "var(--nl-ink)" }}>
+                              “{b.message}”
+                            </p>
+                          </div>
+                          <div style={{ display: "flex", gap: "6px", flexShrink: 0 }}>
+                            <button
+                              type="button"
+                              className="st-small-btn"
+                              onClick={() =>
+                                void handleModerateBlessing(
+                                  b.id,
+                                  b.status === "hidden" ? "show" : "hide"
+                                )
+                              }
+                            >
+                              {b.status === "hidden" ? <Eye size={12} /> : <EyeOff size={12} />}
+                              {b.status === "hidden" ? "Show" : "Hide"}
+                            </button>
+                            <button
+                              type="button"
+                              className="st-small-btn"
+                              onClick={() => void handleModerateBlessing(b.id, "delete")}
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 )}
               </>
             )}

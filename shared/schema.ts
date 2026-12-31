@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { isAllowedImageSource, isAllowedMapUrl } from "./contentGuard";
+import {
+  isAllowedAudioSource,
+  isAllowedImageSource,
+  isAllowedMapUrl,
+  isAllowedPhotoAlbumUrl,
+} from "./contentGuard";
 
 export const THEME_IDS = [
   "crimson-folio",
@@ -126,6 +131,41 @@ const safeImageUrlSchema = z
     "Only built-in gallery artwork, hosted EXIF-stripped WebP uploads, or compact WebP/JPEG/PNG data URIs are allowed"
   );
 
+const safePhotoAlbumUrlSchema = z
+  .string()
+  .max(600)
+  .refine(
+    isAllowedPhotoAlbumUrl,
+    "Only verified Google Photos, iCloud Photos, Dropbox, Flickr, or SmugMug HTTPS album links are allowed"
+  );
+
+const safeAudioUrlSchema = z
+  .string()
+  .max(300)
+  .refine(
+    isAllowedAudioSource,
+    "Only built-in Google Lyria tracks or InviteCraft-uploaded audio files are allowed"
+  );
+
+export const DIETARY_OPTIONS = [
+  "Standard",
+  "Halal",
+  "Kosher",
+  "Vegetarian",
+  "Vegan",
+  "Gluten-Free",
+] as const;
+
+export const bilingualConfigSchema = z.object({
+  enabled: z.boolean().default(false),
+  presetId: z.string().max(40).default("none"),
+  dir: z.enum(["ltr", "rtl"]).default("ltr"),
+  secondaryHeader: z.string().max(120).default(""),
+  secondarySubtitle: z.string().max(160).default(""),
+});
+
+export type BilingualConfig = z.infer<typeof bilingualConfigSchema>;
+
 const optionalPinSchema = z
   .string()
   .max(12)
@@ -236,6 +276,16 @@ export const inviteConfigSchema = z.object({
   mapDisplayMode: z.enum(MAP_DISPLAY_MODES).default("embed"),
   particleStyle: z.enum(PARTICLE_STYLES).default("petals"),
   musicPreset: z.enum(MUSIC_PRESETS).default("cathedral-strings"),
+  musicVolume: z.number().min(0.1).max(1).default(0.68),
+  musicStartMuted: z.boolean().default(false),
+  customMusicUrl: safeAudioUrlSchema.default(""),
+  bilingual: bilingualConfigSchema.default(() => ({
+    enabled: false,
+    presetId: "none",
+    dir: "ltr" as const,
+    secondaryHeader: "",
+    secondarySubtitle: "",
+  })),
   customPalette: customPaletteSchema.default({}),
 
   // Cover & Hero copy
@@ -285,6 +335,14 @@ export const inviteConfigSchema = z.object({
   rsvpPrompt: z.string().max(140).default("Will you be celebrating with us?"),
   rsvpDeadline: z.string().max(60).default(""),
   rsvpEmailFallback: z.string().max(120).default(""),
+  rsvpCollectDietary: z.boolean().default(true),
+  rsvpCollectShuttle: z.boolean().default(false),
+
+  // Moderated Blessings Wall, Post-Event Photo Keepsake & Privacy Auto-Archive
+  blessingsEnabled: z.boolean().default(true),
+  postEventAlbumUrl: safePhotoAlbumUrlSchema.default(""),
+  postEventAlbumLabel: z.string().max(70).default("Share & View Event Photos"),
+  autoArchiveDays: z.union([z.literal(0), z.literal(30), z.literal(90)]).default(0),
 
   // Access Control (Master Invitation PIN + Creator Forgot-PIN Recovery)
   accessControl: accessControlSchema.default(() => ({
@@ -370,11 +428,42 @@ export const rsvpSubmissionSchema = z.object({
   status: z.enum(["accept", "decline"]),
   guestCount: z.number().int().min(1).max(12).default(1),
   attendingEvents: z.array(z.string().max(60)).max(10).default([]),
+  dietary: z.string().trim().max(40).default(""),
+  allergies: z.string().trim().max(140).default(""),
+  shuttleNeeded: z.boolean().default(false),
   note: z.string().trim().max(280).default(""),
   website: z.string().max(100).optional(), // Honeypot field
+  turnstileToken: z.string().max(2048).optional(),
 });
 
 export type RsvpSubmission = z.infer<typeof rsvpSubmissionSchema>;
+
+export const blessingSubmissionSchema = z.object({
+  authorName: z.string().trim().min(1, "Please enter your name").max(60),
+  message: z.string().trim().min(2, "Please write a short blessing or note").max(260),
+  website: z.string().max(100).optional(), // Honeypot field
+});
+
+export type BlessingSubmission = z.infer<typeof blessingSubmissionSchema>;
+
+export interface BlessingRecord {
+  id: string;
+  slug: string;
+  authorName: string;
+  message: string;
+  status: "visible" | "hidden";
+  createdAt: string;
+}
+
+export interface RsvpAnalytics {
+  totalResponses: number;
+  acceptedResponses: number;
+  declinedResponses: number;
+  totalAttendingGuests: number;
+  shuttleGuests: number;
+  eventHeadcounts: Record<string, number>;
+  dietaryCounts: Record<string, number>;
+}
 
 export const abuseReportSchema = z.object({
   reason: z.enum(ABUSE_REASONS),
@@ -390,6 +479,9 @@ export interface RsvpRecord {
   status: "accept" | "decline";
   guestCount: number;
   attendingEvents: string[];
+  dietary: string;
+  allergies: string;
+  shuttleNeeded: boolean;
   note: string;
   createdAt: string;
 }
@@ -430,6 +522,7 @@ const RESERVED_SLUGS = new Set([
   "verify",
   "security",
   "support",
+  "gallery",
 ]);
 
 export function sanitizeSlug(input: string): string {

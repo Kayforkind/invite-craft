@@ -60,7 +60,13 @@ export function generateStandaloneHtml(config: InviteConfig): string {
   }
 
   const lyriaTrack = config.features.ambientMusic ? resolveMusicTrack(config.musicPreset) : null;
-  const lyriaAudioUrl = lyriaTrack ? `https://navigatorslab.com/invite${lyriaTrack.src}` : "";
+  const lyriaAudioUrl = config.customMusicUrl?.trim()
+    ? config.customMusicUrl.startsWith("/invite/")
+      ? `https://navigatorslab.com${config.customMusicUrl}`
+      : `https://navigatorslab.com/invite${config.customMusicUrl}`
+    : lyriaTrack
+    ? `https://navigatorslab.com/invite${lyriaTrack.src}`
+    : "";
 
   const safeData = escapeJsonForHtmlScript({
     eventDateIso: config.eventDateIso,
@@ -69,7 +75,9 @@ export function generateStandaloneHtml(config: InviteConfig): string {
     headline: config.headline,
     musicPreset: config.features.ambientMusic ? config.musicPreset : "none",
     musicUrl: lyriaAudioUrl,
-    musicTitle: lyriaTrack?.title ?? "",
+    musicVolume: config.musicVolume ?? 0.68,
+    musicStartMuted: Boolean(config.musicStartMuted),
+    musicTitle: config.customMusicUrl?.trim() ? "Custom Soundtrack" : lyriaTrack?.title ?? "",
     rsvpEmail: config.rsvpEmailFallback,
     layoutTarget: config.layoutTarget,
     eventsCount: config.events.length,
@@ -245,6 +253,11 @@ ${
 <main class="shell">
   <div class="hero-col">
     <section class="arch-hero">
+      ${
+        config.bilingual?.enabled && config.bilingual.secondaryHeader
+          ? `<div dir="${escapeHtml(config.bilingual.dir)}" style="font-size:1.25rem;font-weight:700;color:var(--primary);margin-bottom:8px">${escapeHtml(config.bilingual.secondaryHeader)}</div>`
+          : ""
+      }
       <div class="kicker">${escapeHtml(config.eyebrow)}</div>
       ${
         config.partnerOne && config.partnerTwo

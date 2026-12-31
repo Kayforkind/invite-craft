@@ -1,6 +1,7 @@
 import type { D1Database, Fetcher, R2Bucket } from "@cloudflare/workers-types";
 import {
   abuseReportSchema,
+  blessingSubmissionSchema,
   escapeHtml,
   escapeJsonForHtmlScript,
   hostVerifySchema,
@@ -10,12 +11,20 @@ import {
   rsvpSubmissionSchema,
   sanitizeSlug,
   unlockPinSchema,
+  type BlessingRecord,
   type EventItem,
   type HostPinOverview,
   type InviteConfig,
   type LockedInviteSummary,
+  type RsvpAnalytics,
+  type RsvpRecord,
+  type ThemeId,
 } from "../shared/schema";
-import { auditInviteContent, auditRsvpContent } from "../shared/contentGuard";
+import {
+  auditBlessingContent,
+  auditInviteContent,
+  auditRsvpContent,
+} from "../shared/contentGuard";
 import {
   createUnlockToken,
   hashSecretPbkdf2,
@@ -25,13 +34,15 @@ import {
   verifyUnlockToken,
 } from "../shared/pinCrypto";
 import { THEMES } from "../shared/themes";
-import { formatReadableDateParts } from "../shared/calendar";
+import { formatReadableDateParts, parseLocalIsoDate } from "../shared/calendar";
 
 export interface Env {
   ASSETS: Fetcher;
   INVITES_DB: D1Database;
   MEDIA_R2?: R2Bucket;
   PUBLIC_BASE_URL?: string;
+  TURNSTILE_SECRET_KEY?: string;
+  TURNSTILE_SITE_KEY?: string;
 }
 
 interface StoredEventPin {
@@ -58,15 +69,30 @@ interface InviteRow {
   recovery_passphrase_hash?: string;
   recovery_hint?: string;
   pin_version?: number;
+  expires_at?: string;
   created_at: string;
   updated_at: string;
 }
 
 const MAX_UPLOAD_BYTES = 350_000; // 350 KB WebP cap
+const MAX_AUDIO_UPLOAD_BYTES = 2_000_000; // 2.0 MB MP3/M4A cap
 const MAX_CONFIG_BYTES = 480_000;
 const RATE_WINDOW_SEC = 3600;
 const PIN_RATE_WINDOW_SEC = 900; // 15-minute window for PIN & recovery attempts
 const AUTO_QUARANTINE_THRESHOLD = 3;
+
+const THEME_OG_FALLBACK_PLATE: Record<ThemeId, string> = {
+  "cathedral-gold": "/showcase/christian-cathedral-wedding.webp",
+  "sapphire-silver": "/showcase/jewish-chuppah-wedding.webp",
+  "emerald-arch": "/showcase/emerald-nikah-arch.webp",
+  "crimson-folio": "/showcase/royal-palace-wedding.webp",
+  "saffron-royal": "/showcase/south-indian-temple-mandap.webp",
+  "kyoto-cedar": "/showcase/buddhist-lotus-temple.webp",
+  "ivory-wax": "/showcase/lake-como-villa.webp",
+  "botanical-garden": "/showcase/botanical-tea-shower.webp",
+  "hacienda-terracotta": "/showcase/quinceanera-hacienda-gala.webp",
+  "midnight-deco": "/showcase/midnight-nyc-gala.webp",
+};
 
 const CSP_POLICY = [
   "default-src 'self'",
@@ -187,6 +213,135 @@ function isWebpMagic(bytes: Uint8Array): boolean {
     bytes[10] === 0x42 &&
     bytes[11] === 0x50
   );
+}
+
+function detectAudioFormat(bytes: Uint8Array): { ext: "mp3" | "m4a"; mime: string } | null {
+  if (bytes.length < 12) return null;
+  // MP3 with ID3 tag ("ID3") or raw MPEG frame sync (0xFF 0xE0..0xFF)
+  if (
+    (bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) ||
+    (bytes[0] === 0xff && ((bytes[1] ?? 0) & 0xe0) === 0xe0)
+  ) {
+    return { ext: "mp3", mime: "audio/mpeg" };
+  }
+  // M4A / MP4 ISO Base Media container ("ftyp" at byte offset 4)
+  if (bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70) {
+    return { ext: "m4a", mime: "audio/mp4" };
+  }
+  return null;
+}
+
+function computeExpiresAt(eventDateIso: string, autoArchiveDays: 0 | 30 | 90): string {
+  if (!autoArchiveDays) return "";
+  const dt = parseLocalIsoDate(eventDateIso);
+  if (Number.isNaN(dt.getTime())) return "";
+  dt.setDate(dt.getDate() + autoArchiveDays);
+  return dt.toISOString();
+}
+
+function isRowArchived(row: InviteRow): boolean {
+  if (!row.expires_at) return false;
+  const ts = Date.parse(row.expires_at);
+  return Number.isFinite(ts) && Date.now() > ts;
+}
+
+async function verifyTurnstileIfConfigured(
+  env: Env,
+  token: string | undefined,
+  ip: string
+): Promise<boolean> {
+  if (!env.TURNSTILE_SECRET_KEY) return true;
+  if (!token || !token.trim()) return false;
+  try {
+    const form = new URLSearchParams();
+    form.set("secret", env.TURNSTILE_SECRET_KEY);
+    form.set("response", token.trim());
+    form.set("remoteip", ip);
+    const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: form.toString(),
+    });
+    const data = (await res.json()) as { success?: boolean };
+    return Boolean(data.success);
+  } catch {
+    return false;
+  }
+}
+
+function resolveRasterOgImageUrl(
+  cfg: InviteConfig,
+  isInviteLocked: boolean,
+  origin: string,
+  mountPrefix: string
+): string {
+  const fallbackPlate = THEME_OG_FALLBACK_PLATE[cfg.themeId] ?? "/showcase/christian-cathedral-wedding.webp";
+  // Never leak personal uploaded R2 photos on PIN-locked invitations — use the public theme plate
+  const candidate = !isInviteLocked && cfg.heroPhotoUrl ? cfg.heroPhotoUrl : fallbackPlate;
+  if (candidate.startsWith("/invite/")) {
+    return `${origin}${candidate}`;
+  }
+  if (candidate.startsWith("/showcase/") || candidate.startsWith("/api/media/")) {
+    return `${origin}${mountPrefix}${candidate}`;
+  }
+  return `${origin}${mountPrefix}${fallbackPlate}`;
+}
+
+function buildArchivedHtml(slug: string, title: string): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex, nofollow" />
+<title>${escapeHtml(title || "Invitation")} · Archived for Privacy</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#f8fafc;color:#0f172a;font-family:system-ui,-apple-system,sans-serif}.box{max-width:460px;background:#fff;border:1px solid rgba(15,23,42,.12);border-radius:18px;padding:30px 26px;text-align:center;box-shadow:0 16px 40px rgba(15,23,42,.08)}h1{margin:0 0 10px;font-family:Georgia,serif;font-size:1.5rem}p{margin:0 0 18px;color:#475569;font-size:.92rem;line-height:1.55}a{display:inline-block;padding:10px 18px;border-radius:10px;background:#0f172a;color:#fff;text-decoration:none;font-weight:600;font-size:.85rem}</style>
+</head>
+<body>
+<div class="box">
+  <h1>${escapeHtml(title || "Celebration")} — Archived</h1>
+  <p>This celebration has concluded and <code>/invite/${escapeHtml(slug)}</code> has been automatically archived to protect the hosts' venue &amp; guest privacy.</p>
+  <a href="/invite/gallery">Explore 40 Luxury Examples →</a>
+</div>
+</body>
+</html>`;
+}
+
+function computeRsvpAnalytics(rsvps: RsvpRecord[]): RsvpAnalytics {
+  const eventHeadcounts: Record<string, number> = {};
+  const dietaryCounts: Record<string, number> = {};
+  let acceptedResponses = 0;
+  let declinedResponses = 0;
+  let totalAttendingGuests = 0;
+  let shuttleGuests = 0;
+
+  for (const r of rsvps) {
+    if (r.status === "accept") {
+      acceptedResponses += 1;
+      totalAttendingGuests += r.guestCount;
+      if (r.shuttleNeeded) {
+        shuttleGuests += r.guestCount;
+      }
+      for (const evTitle of r.attendingEvents) {
+        eventHeadcounts[evTitle] = (eventHeadcounts[evTitle] ?? 0) + r.guestCount;
+      }
+      if (r.dietary) {
+        dietaryCounts[r.dietary] = (dietaryCounts[r.dietary] ?? 0) + r.guestCount;
+      }
+    } else {
+      declinedResponses += 1;
+    }
+  }
+
+  return {
+    totalResponses: rsvps.length,
+    acceptedResponses,
+    declinedResponses,
+    totalAttendingGuests,
+    shuttleGuests,
+    eventHeadcounts,
+    dietaryCounts,
+  };
 }
 
 function parseStoredEventPins(raw?: string): StoredEventPinsMap {
@@ -487,7 +642,7 @@ async function fetchInviteRow(db: D1Database, slug: string): Promise<InviteRow |
     .prepare(
       `SELECT slug, manage_token_hash, title, occasion, theme_id, event_date, config_json, views, status,
               invite_pin_enabled, invite_pin_hash, invite_pin_hint, event_pins_json,
-              recovery_passphrase_hash, recovery_hint, pin_version, created_at, updated_at
+              recovery_passphrase_hash, recovery_hint, pin_version, expires_at, created_at, updated_at
        FROM invites WHERE slug = ?1`
     )
     .bind(slug)
@@ -542,13 +697,53 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
     return jsonResponse({ url: `${mountPrefix}/api/media/${key}`, bytes: body.byteLength }, 201);
   }
 
-  // 3. Serve WebP photo from R2
+  // 2b. Upload personal background music clip (MP3 / M4A <= 2 MB) to R2
+  if (apiPath === "/api/upload-audio" && method === "POST") {
+    if (!env.MEDIA_R2) {
+      return jsonResponse({ error: "Media bucket not configured" }, 501);
+    }
+    const allowed = await checkRateLimit(env.INVITES_DB, "upload_audio", getClientIp(request), 12);
+    if (!allowed) {
+      return jsonResponse({ error: "Audio upload rate limit reached. Please wait a bit." }, 429);
+    }
+
+    const body = new Uint8Array(await request.arrayBuffer());
+    if (body.byteLength === 0 || body.byteLength > MAX_AUDIO_UPLOAD_BYTES) {
+      return jsonResponse({ error: "Audio file must be an MP3 or M4A under 2.0 MB." }, 413);
+    }
+    const detected = detectAudioFormat(body);
+    if (!detected) {
+      logSecurityEvent("audio_upload_rejected_bad_magic", { bytes: body.byteLength });
+      return jsonResponse({ error: "Only valid MP3 or M4A audio clips are accepted." }, 400);
+    }
+
+    const key = `audio/${crypto.randomUUID()}.${detected.ext}`;
+    await env.MEDIA_R2.put(key, body, {
+      httpMetadata: {
+        contentType: detected.mime,
+        cacheControl: "public, max-age=31536000, immutable",
+      },
+    });
+    return jsonResponse(
+      { url: `${mountPrefix}/api/media/${key}`, bytes: body.byteLength, mime: detected.mime },
+      201
+    );
+  }
+
+  // 3. Serve WebP photo or MP3/M4A audio from R2
   if (apiPath.startsWith("/api/media/") && method === "GET") {
     if (!env.MEDIA_R2) {
       return new Response("Not found", { status: 404, headers: SECURITY_HEADERS });
     }
     const key = apiPath.slice("/api/media/".length);
-    if (!/^invites\/[a-zA-Z0-9-]+\.webp$/.test(key)) {
+    let contentType = "";
+    if (/^invites\/[a-zA-Z0-9-]+\.webp$/.test(key)) {
+      contentType = "image/webp";
+    } else if (/^audio\/[a-zA-Z0-9-]+\.mp3$/.test(key)) {
+      contentType = "audio/mpeg";
+    } else if (/^audio\/[a-zA-Z0-9-]+\.m4a$/.test(key)) {
+      contentType = "audio/mp4";
+    } else {
       return new Response("Invalid media key", { status: 400, headers: SECURITY_HEADERS });
     }
     const obj = await env.MEDIA_R2.get(key);
@@ -559,7 +754,7 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
     return new Response(bytes, {
       status: 200,
       headers: {
-        "Content-Type": "image/webp",
+        "Content-Type": contentType,
         "Cache-Control": "public, max-age=31536000, immutable",
         ...SECURITY_HEADERS,
       },
@@ -643,14 +838,18 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
     const manageToken = randomBase64Url(24);
     const manageTokenHash = await sha256Hex(manageToken);
     const now = new Date().toISOString();
+    const expiresAt = computeExpiresAt(
+      prepared.sanitizedConfig.eventDateIso,
+      prepared.sanitizedConfig.autoArchiveDays
+    );
 
     await env.INVITES_DB.prepare(
       `INSERT INTO invites (
          slug, manage_token_hash, title, occasion, theme_id, event_date, config_json, views, status,
          invite_pin_enabled, invite_pin_hash, invite_pin_hint, event_pins_json,
-         recovery_passphrase_hash, recovery_hint, pin_version, created_at, updated_at
+         recovery_passphrase_hash, recovery_hint, pin_version, expires_at, created_at, updated_at
        )
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, 'active', ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?15)`
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, 'active', ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?16)`
     )
       .bind(
         slug,
@@ -667,6 +866,7 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
         prepared.recoveryPassphraseHash,
         prepared.recoveryHint,
         prepared.pinVersion,
+        expiresAt,
         now
       )
       .run();
@@ -678,6 +878,7 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
         shareUrl,
         manageToken,
         invitePinEnabled: Boolean(prepared.invitePinEnabled),
+        expiresAt,
         createdAt: now,
         updatedAt: now,
       },
@@ -764,9 +965,47 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
     });
   }
 
-  // 7. Invite item routes: /api/invites/:slug, /unlock, /host-verify, /reset-pins, /rsvp, /rsvps, /report
+  // 6b. Host Blessing Moderation: PATCH /api/invites/:slug/blessings/:blessingId
+  const blessingModMatch =
+    /^\/api\/invites\/([a-z0-9-]{3,48})\/blessings\/([a-zA-Z0-9-]{6,64})$/.exec(apiPath);
+  if (blessingModMatch?.[1] && blessingModMatch[2] && method === "PATCH") {
+    const slug = blessingModMatch[1];
+    const blessingId = blessingModMatch[2];
+    const token = request.headers.get("X-Manage-Token") || "";
+    if (!token) {
+      return jsonResponse({ error: "Host management token required to moderate blessings." }, 401);
+    }
+    const row = await fetchInviteRow(env.INVITES_DB, slug);
+    if (!row) return jsonResponse({ error: "Invitation not found." }, 404);
+    const suppliedHash = await sha256Hex(token);
+    if (!timingSafeEqualStr(suppliedHash, row.manage_token_hash)) {
+      return jsonResponse({ error: "Invalid host management token." }, 403);
+    }
+
+    let body: { status?: string; delete?: boolean };
+    try {
+      body = (await request.json()) as { status?: string; delete?: boolean };
+    } catch {
+      return jsonResponse({ error: "Malformed JSON body." }, 400);
+    }
+
+    if (body.delete) {
+      await env.INVITES_DB.prepare("DELETE FROM blessings WHERE id = ?1 AND slug = ?2")
+        .bind(blessingId, slug)
+        .run();
+      return jsonResponse({ ok: true, deleted: true, id: blessingId });
+    }
+
+    const nextStatus = body.status === "hidden" ? "hidden" : "visible";
+    await env.INVITES_DB.prepare("UPDATE blessings SET status = ?1 WHERE id = ?2 AND slug = ?3")
+      .bind(nextStatus, blessingId, slug)
+      .run();
+    return jsonResponse({ ok: true, id: blessingId, status: nextStatus });
+  }
+
+  // 7. Invite item routes: /api/invites/:slug, /unlock, /host-edit, /host-verify, /reset-pins, /rsvp, /rsvps, /blessings, /report
   const inviteMatch =
-    /^\/api\/invites\/([a-z0-9-]{3,48})(?:\/(unlock|host-verify|reset-pins|rsvp|rsvps|report))?$/.exec(
+    /^\/api\/invites\/([a-z0-9-]{3,48})(?:\/(unlock|host-edit|host-verify|reset-pins|rsvp|rsvps|blessings|report))?$/.exec(
       apiPath
     );
   if (inviteMatch?.[1]) {
@@ -781,6 +1020,12 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
       }
       if (row.status === "quarantined") {
         return jsonResponse({ error: "This invitation is under safety review." }, 451);
+      }
+      if (isRowArchived(row)) {
+        return jsonResponse(
+          { archived: true, error: "This celebration has ended and its invitation has been archived for privacy." },
+          410
+        );
       }
 
       const cfgParsed = inviteConfigSchema.safeParse(JSON.parse(row.config_json));
@@ -834,6 +1079,12 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
       if (row.status === "quarantined") {
         return jsonResponse({ error: "This invitation is under safety review." }, 451);
       }
+      if (isRowArchived(row)) {
+        return jsonResponse(
+          { archived: true, error: "This invitation has been archived for privacy." },
+          410
+        );
+      }
 
       let body: unknown;
       try {
@@ -871,6 +1122,35 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
         slug: row.slug,
         unlockToken,
         config: redactConfigForGuest(cfgParsed.data, eventPins),
+      });
+    }
+
+    // 7b2. GET /api/invites/:slug/host-edit (Load full published InviteConfig back into Studio from any device!)
+    if (subAction === "host-edit" && method === "GET") {
+      const token = (request.headers.get("X-Manage-Token") || "").trim();
+      if (!token) {
+        return jsonResponse({ error: "Host management token required." }, 401);
+      }
+      const row = await fetchInviteRow(env.INVITES_DB, slug);
+      if (!row) return jsonResponse({ error: "Invitation not found." }, 404);
+      const suppliedHash = await sha256Hex(token);
+      if (!timingSafeEqualStr(suppliedHash, row.manage_token_hash)) {
+        return jsonResponse({ error: "Invalid host management token." }, 403);
+      }
+      const cfgParsed = inviteConfigSchema.safeParse(JSON.parse(row.config_json));
+      if (!cfgParsed.success) {
+        return jsonResponse({ error: "Corrupt invitation data." }, 500);
+      }
+      return jsonResponse({
+        ok: true,
+        slug: row.slug,
+        shareUrl: `${getBaseShareOrigin(request, env)}/${row.slug}`,
+        config: cfgParsed.data,
+        views: row.views,
+        expiresAt: row.expires_at ?? "",
+        pinVersion: Number(row.pin_version ?? 1),
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
       });
     }
 
@@ -1207,12 +1487,16 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
       }
 
       const now = new Date().toISOString();
+      const expiresAt = computeExpiresAt(
+        prepared.sanitizedConfig.eventDateIso,
+        prepared.sanitizedConfig.autoArchiveDays
+      );
       await env.INVITES_DB.prepare(
         `UPDATE invites
          SET title = ?1, occasion = ?2, theme_id = ?3, event_date = ?4, config_json = ?5,
              invite_pin_enabled = ?6, invite_pin_hash = ?7, invite_pin_hint = ?8, event_pins_json = ?9,
-             recovery_passphrase_hash = ?10, recovery_hint = ?11, pin_version = ?12, updated_at = ?13
-         WHERE slug = ?14`
+             recovery_passphrase_hash = ?10, recovery_hint = ?11, pin_version = ?12, expires_at = ?13, updated_at = ?14
+         WHERE slug = ?15`
       )
         .bind(
           prepared.sanitizedConfig.headline,
@@ -1227,6 +1511,7 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
           prepared.recoveryPassphraseHash,
           prepared.recoveryHint,
           prepared.pinVersion,
+          expiresAt,
           now,
           slug
         )
@@ -1236,6 +1521,7 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
         slug,
         shareUrl: `${getBaseShareOrigin(request, env)}/${slug}`,
         invitePinEnabled: Boolean(prepared.invitePinEnabled),
+        expiresAt,
         updatedAt: now,
       });
     }
@@ -1267,6 +1553,9 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
       const row = await fetchInviteRow(env.INVITES_DB, slug);
       if (!row || row.status === "quarantined") {
         return jsonResponse({ error: "Invitation not found." }, 404);
+      }
+      if (isRowArchived(row)) {
+        return jsonResponse({ error: "This invitation has been archived and no longer accepts RSVPs." }, 410);
       }
 
       const isInviteLocked = Number(row.invite_pin_enabled ?? 0) === 1 && Boolean(row.invite_pin_hash);
@@ -1303,6 +1592,15 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
         return jsonResponse({ ok: true, message: "Thank you for your response!" }, 200);
       }
 
+      const turnstileOk = await verifyTurnstileIfConfigured(
+        env,
+        parsed.data.turnstileToken,
+        getClientIp(request)
+      );
+      if (!turnstileOk) {
+        return jsonResponse({ error: "Bot verification failed. Please retry." }, 403);
+      }
+
       const rsvpAudit = auditRsvpContent(parsed.data);
       if (!rsvpAudit.ok) {
         logSecurityEvent("rsvp_blocked", { slug, category: rsvpAudit.category });
@@ -1315,8 +1613,8 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
       const id = crypto.randomUUID();
       const now = new Date().toISOString();
       await env.INVITES_DB.prepare(
-        `INSERT INTO rsvps (id, slug, guest_name, status, guest_count, attending_events_json, note, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`
+        `INSERT INTO rsvps (id, slug, guest_name, status, guest_count, attending_events_json, dietary, allergies, shuttle_needed, note, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`
       )
         .bind(
           id,
@@ -1325,6 +1623,9 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
           parsed.data.status,
           parsed.data.guestCount,
           JSON.stringify(parsed.data.attendingEvents),
+          parsed.data.dietary,
+          parsed.data.allergies,
+          parsed.data.shuttleNeeded ? 1 : 0,
           parsed.data.note,
           now
         )
@@ -1343,7 +1644,7 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
       );
     }
 
-    // 7h. GET /api/invites/:slug/rsvps (Host authenticated RSVP ledger)
+    // 7h. GET /api/invites/:slug/rsvps (Host authenticated RSVP ledger + per-event & dietary headcount analytics)
     if (subAction === "rsvps" && method === "GET") {
       const token = request.headers.get("X-Manage-Token") || "";
       if (!token) {
@@ -1361,7 +1662,7 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
       }
 
       const rows = await env.INVITES_DB.prepare(
-        `SELECT id, slug, guest_name, status, guest_count, attending_events_json, note, created_at
+        `SELECT id, slug, guest_name, status, guest_count, attending_events_json, dietary, allergies, shuttle_needed, note, created_at
          FROM rsvps WHERE slug = ?1 ORDER BY created_at DESC LIMIT 500`
       )
         .bind(slug)
@@ -1372,22 +1673,164 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
           status: "accept" | "decline";
           guest_count: number;
           attending_events_json: string;
+          dietary?: string;
+          allergies?: string;
+          shuttle_needed?: number;
           note: string;
           created_at: string;
         }>();
 
-      const rsvps = (rows.results ?? []).map((r) => ({
+      const rsvps: RsvpRecord[] = (rows.results ?? []).map((r) => ({
         id: r.id,
         slug: r.slug,
         guestName: r.guest_name,
         status: r.status,
         guestCount: r.guest_count,
         attendingEvents: JSON.parse(r.attending_events_json || "[]") as string[],
+        dietary: r.dietary ?? "",
+        allergies: r.allergies ?? "",
+        shuttleNeeded: Number(r.shuttle_needed ?? 0) === 1,
         note: r.note,
         createdAt: r.created_at,
       }));
 
-      return jsonResponse({ slug, count: rsvps.length, rsvps });
+      return jsonResponse({
+        slug,
+        count: rsvps.length,
+        analytics: computeRsvpAnalytics(rsvps),
+        rsvps,
+      });
+    }
+
+    // 7h2. GET / POST /api/invites/:slug/blessings (Moderated Guestbook / Blessings Wall)
+    if (subAction === "blessings" && method === "GET") {
+      const row = await fetchInviteRow(env.INVITES_DB, slug);
+      if (!row || row.status === "quarantined") {
+        return jsonResponse({ error: "Invitation not found." }, 404);
+      }
+
+      const token = (request.headers.get("X-Manage-Token") || "").trim();
+      let isHost = false;
+      if (token) {
+        const suppliedHash = await sha256Hex(token);
+        isHost = timingSafeEqualStr(suppliedHash, row.manage_token_hash);
+      }
+
+      if (!isHost) {
+        if (isRowArchived(row)) {
+          return jsonResponse({ error: "Invitation archived." }, 410);
+        }
+        const isInviteLocked = Number(row.invite_pin_enabled ?? 0) === 1 && Boolean(row.invite_pin_hash);
+        if (isInviteLocked) {
+          const unlockToken = (request.headers.get("X-Unlock-Token") || "").trim();
+          const validSession = await verifyUnlockToken(
+            unlockToken,
+            slug,
+            Number(row.pin_version ?? 1),
+            row.manage_token_hash
+          );
+          if (!validSession) {
+            return jsonResponse({ error: "Unlock the invitation first to view blessings." }, 401);
+          }
+        }
+      }
+
+      const sql = isHost
+        ? `SELECT id, slug, author_name, message, status, created_at FROM blessings WHERE slug = ?1 ORDER BY created_at DESC LIMIT 120`
+        : `SELECT id, slug, author_name, message, status, created_at FROM blessings WHERE slug = ?1 AND status = 'visible' ORDER BY created_at DESC LIMIT 80`;
+
+      const res = await env.INVITES_DB.prepare(sql)
+        .bind(slug)
+        .all<{
+          id: string;
+          slug: string;
+          author_name: string;
+          message: string;
+          status: "visible" | "hidden";
+          created_at: string;
+        }>();
+
+      const blessings: BlessingRecord[] = (res.results ?? []).map((b) => ({
+        id: b.id,
+        slug: b.slug,
+        authorName: b.author_name,
+        message: b.message,
+        status: b.status,
+        createdAt: b.created_at,
+      }));
+      return jsonResponse({ slug, isHost, blessings });
+    }
+
+    if (subAction === "blessings" && method === "POST") {
+      const allowed = await checkRateLimit(env.INVITES_DB, "blessing", getClientIp(request), 20);
+      if (!allowed) {
+        return jsonResponse({ error: "Too many messages submitted. Please wait a bit." }, 429);
+      }
+
+      const row = await fetchInviteRow(env.INVITES_DB, slug);
+      if (!row || row.status === "quarantined") {
+        return jsonResponse({ error: "Invitation not found." }, 404);
+      }
+      if (isRowArchived(row)) {
+        return jsonResponse({ error: "This invitation has been archived." }, 410);
+      }
+
+      const isInviteLocked = Number(row.invite_pin_enabled ?? 0) === 1 && Boolean(row.invite_pin_hash);
+      if (isInviteLocked) {
+        const unlockToken = (request.headers.get("X-Unlock-Token") || "").trim();
+        const validSession = await verifyUnlockToken(
+          unlockToken,
+          slug,
+          Number(row.pin_version ?? 1),
+          row.manage_token_hash
+        );
+        if (!validSession) {
+          return jsonResponse({ error: "Unlock the invitation first to post a blessing." }, 401);
+        }
+      }
+
+      let body: unknown;
+      try {
+        body = await request.json();
+      } catch {
+        return jsonResponse({ error: "Malformed JSON body." }, 400);
+      }
+
+      const parsed = blessingSubmissionSchema.safeParse(body);
+      if (!parsed.success) {
+        return jsonResponse({ error: "Please enter your name and a brief blessing." }, 400);
+      }
+      if (parsed.data.website && parsed.data.website.trim().length > 0) {
+        return jsonResponse({ ok: true }, 200);
+      }
+
+      const audit = auditBlessingContent(parsed.data);
+      if (!audit.ok) {
+        logSecurityEvent("blessing_blocked", { slug, category: audit.category });
+        return jsonResponse(
+          { error: audit.reasons[0] || "Blessing blocked by anti-spam filter." },
+          400
+        );
+      }
+
+      const id = crypto.randomUUID();
+      const now = new Date().toISOString();
+      await env.INVITES_DB.prepare(
+        `INSERT INTO blessings (id, slug, author_name, message, status, created_at)
+         VALUES (?1, ?2, ?3, ?4, 'visible', ?5)`
+      )
+        .bind(id, slug, parsed.data.authorName, parsed.data.message, now)
+        .run();
+
+      const record: BlessingRecord = {
+        id,
+        slug,
+        authorName: parsed.data.authorName,
+        message: parsed.data.message,
+        status: "visible",
+        createdAt: now,
+      };
+      return jsonResponse({ ok: true, blessing: record }, 201);
     }
 
     // 7i. POST /api/invites/:slug/report (Community abuse report + auto-quarantine at >= 3 distinct IPs)
@@ -1509,7 +1952,22 @@ async function serveAssetWithOptionalSsr(
     "Content-Security-Policy": CSP_POLICY,
   };
 
-  if (candidateSlug && candidateSlug !== "studio" && candidateSlug !== "create") {
+  if (candidateSlug === "gallery") {
+    const galleryOgImg = `${url.origin}${mountPrefix}/showcase/christian-cathedral-wedding.webp`;
+    const galleryTags = [
+      `<title>Explore 40 Luxury Multi-Faith &amp; Global Invitation Examples · InviteCraft</title>`,
+      `<meta property="og:type" content="website" />`,
+      `<meta property="og:title" content="40 Luxury Multi-Faith &amp; Global Digital Invitations · InviteCraft" />`,
+      `<meta property="og:description" content="Preview 40 interactive Christian, Jewish, Islamic, Hindu, Sikh, Buddhist, Persian, and global luxury invitations with Google Lyria soundtracks, PIN locks &amp; live Google Maps." />`,
+      `<meta property="og:image" content="${escapeHtml(galleryOgImg)}" />`,
+      `<meta property="og:image:type" content="image/webp" />`,
+      `<meta property="og:image:width" content="840" />`,
+      `<meta property="og:image:height" content="630" />`,
+      `<meta name="twitter:card" content="summary_large_image" />`,
+      `<meta name="twitter:image" content="${escapeHtml(galleryOgImg)}" />`,
+    ].join("\n    ");
+    html = html.replace(/<title>[\s\S]*?<\/title>/, galleryTags);
+  } else if (candidateSlug && candidateSlug !== "studio" && candidateSlug !== "create") {
     // Prevent bad actors from exploiting navigatorslab.com SEO authority via user-generated slugs
     extraHeaders["X-Robots-Tag"] = "noindex, nofollow";
 
@@ -1518,6 +1976,19 @@ async function serveAssetWithOptionalSsr(
     if (row?.status === "quarantined") {
       return new Response(buildQuarantinedHtml(candidateSlug), {
         status: 451,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          "X-Robots-Tag": "noindex, nofollow",
+          "Content-Security-Policy": CSP_POLICY,
+          ...SECURITY_HEADERS,
+        },
+      });
+    }
+
+    if (row && isRowArchived(row)) {
+      return new Response(buildArchivedHtml(candidateSlug, row.title), {
+        status: 410,
         headers: {
           "Content-Type": "text/html; charset=utf-8",
           "Cache-Control": "no-store",
@@ -1539,7 +2010,8 @@ async function serveAssetWithOptionalSsr(
         const ogDesc = isInviteLocked
           ? "Private PIN-protected invitation crafted with InviteCraft · Enter your PIN to view details."
           : `${cfg.invitationLine} · ${dateParts.fullLine} at ${cfg.venueName}`;
-        const ogImg = `${url.origin}${mountPrefix}/api/og/${candidateSlug}.svg`;
+        // WhatsApp, iMessage, X & LinkedIn require raster og:image (WebP/PNG/JPG), not SVG!
+        const ogImg = resolveRasterOgImageUrl(cfg, isInviteLocked, url.origin, mountPrefix);
 
         const bootstrapScript = isInviteLocked
           ? `<script>window.__INVITE_LOCKED__=${escapeJsonForHtmlScript(buildLockedSummary(row, cfg, eventPins))};</script>`
@@ -1552,6 +2024,9 @@ async function serveAssetWithOptionalSsr(
           `<meta property="og:title" content="${escapeHtml(ogTitle)}" />`,
           `<meta property="og:description" content="${escapeHtml(ogDesc)}" />`,
           `<meta property="og:image" content="${escapeHtml(ogImg)}" />`,
+          `<meta property="og:image:type" content="image/webp" />`,
+          `<meta property="og:image:width" content="840" />`,
+          `<meta property="og:image:height" content="630" />`,
           `<meta property="og:url" content="${escapeHtml(url.toString())}" />`,
           `<meta name="twitter:card" content="summary_large_image" />`,
           `<meta name="twitter:title" content="${escapeHtml(ogTitle)}" />`,
