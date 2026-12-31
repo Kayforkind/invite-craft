@@ -13,10 +13,10 @@
 <p>
   <a href="https://navigatorslab.com/invite/"><img alt="Live Studio" src="https://img.shields.io/badge/Live_Studio-navigatorslab.com%2Finvite-059669?style=flat-square" /></a>
   <a href="https://navigatorslab.com/invite/gallery"><img alt="40 Cultural Templates" src="https://img.shields.io/badge/Templates-40_Multi--Faith_%26_Global-b45309?style=flat-square" /></a>
+  <a href="https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=InviteCraft%20Studio&connectorUrl=https%3A%2F%2Fnavigatorslab.com%2Finvite%2Fmcp"><img alt="Add to Claude" src="https://img.shields.io/badge/Add_to-Claude_MCP-D97757?style=flat-square&logo=claude&logoColor=white" /></a>
   <a href="https://navigatorslab.com/invite/mcp"><img alt="Remote MCP Server" src="https://img.shields.io/badge/MCP_Server-Streamable_HTTP-4f46e5?style=flat-square" /></a>
   <a href="https://github.com/Kayforkind/invite-craft/releases/tag/v2.1.0"><img alt="Release v2.1.0" src="https://img.shields.io/badge/Release-v2.1.0-0ea5e9?style=flat-square" /></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-334155?style=flat-square" /></a>
-  <img alt="Cloudflare Workers + D1 + R2" src="https://img.shields.io/badge/Cloudflare-Workers_%2B_D1_%2B_R2-f97316?style=flat-square" />
 </p>
 
 <p>

@@ -27,10 +27,18 @@ Everything below is ready to copy-paste. All live URLs, category SEO previews (`
 
 ---
 
-## 1. MCP & AI-Agent Directory Submissions (Highest ROI · ~5 Minutes)
+## 1. MCP & AI-Agent Directory Status (Verified Dec 2026)
 
-Use these exact fields on **Smithery** (`smithery.ai/new`), **Glama** (`glama.ai/mcp/servers`), **PulseMCP** (`pulsemcp.com/submit`), and **MCP.so** (`mcp.so/submit`):
+| Directory / Registry | Status | Next Action |
+|---|---|---|
+| **`jaw9c/awesome-remote-mcp-servers`** (1.2k+ ★) | **PR #5525 Opened** (`https://github.com/jaw9c/awesome-remote-mcp-servers/pull/5525`) | Awaiting maintainer merge |
+| **Google Search Console (`navigatorslab.com`)** | **Submitted** (`https://navigatorslab.com/invite/sitemap.xml` + added to root `robots.txt` & `ai-catalog.json`) | Indexing automatically |
+| **PulseMCP** (`https://www.pulsemcp.com/submit`) | **Submitted** (`sqgVaHDQYtPUQBFhVqk8m6wK`); root `https://navigatorslab.com/.well-known/ai-catalog.json` now lists InviteCraft Studio MCP | Resubmit `https://navigatorslab.com/.well-known/ai-catalog.json` if Cloudflare Bot Fight Mode blocked their initial fetch |
+| **Glama Connectors** (`https://glama.ai/mcp/connectors`) | **Needs 1-min GitHub OAuth sign-in + CAPTCHA** | Sign in → Add Server `https://navigatorslab.com/invite/mcp` → once Glama badge URL is live, open PR on `punkpeye/awesome-remote-mcp-servers` (7.2k+ ★) |
+| **MCP.so** (`https://mcp.so/submit`) | **Paid (`$69`–`$99`)** | Optional — skipped free pass |
+| **Smithery** (`smithery.ai/new`) | **Discontinued Oct 31, 2026 (`404`)** | Closed to public submissions |
 
+### Metadata Fields for Glama / Other MCP Registries
 - **Server Name:** `InviteCraft Studio MCP Server`
 - **Namespace / ID:** `io.github.Kayforkind/invite-craft`
 - **GitHub Repository:** `https://github.com/Kayforkind/invite-craft`
@@ -39,11 +47,6 @@ Use these exact fields on **Smithery** (`smithery.ai/new`), **Glama** (`glama.ai
 - **Category / Tags:** `Design`, `Events`, `Productivity`, `Cloudflare Workers`, `Multilingual`, `Streamable HTTP`
 - **Short Description:**
   > Open-source remote MCP server (zero local install) that lets AI agents browse 40 culturally-authentic multi-faith & global invitation templates, generate instant interactive preview links (`#d=...`) with 17 hands-on rituals & 10 Google Lyria soundtracks, publish PIN-protected Cloudflare Workers invitations, batch-generate up to 50 personalized WhatsApp family links, and summarize dietary RSVPs with prompt-injection fencing.
-
-### Ready-to-Paste `awesome-mcp-servers` PR Entry
-```markdown
-- [InviteCraft Studio](https://github.com/Kayforkind/invite-craft) (Remote Streamable HTTP: `https://navigatorslab.com/invite/mcp`) — Create, preview, publish, personalize, and track culturally-authentic interactive digital invitations across 40 multi-faith & global templates, 17 interactive rituals, bilingual/RTL calligraphy, and PBKDF2 PIN-protected RSVPs.
-```
 
 ---
 
