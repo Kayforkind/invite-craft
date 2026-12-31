@@ -14,12 +14,28 @@
   <img src="docs/screenshots/examples-gallery.webp" alt="40 Luxury Multi-Faith & Global Digital Invitation Examples" width="49%" />
 </p>
 
+<p align="center">
+  <img src="docs/screenshots/ramadan-cover.webp" alt="Ramadan Crescent & Fanous Dusk Gate with Arabic RTL Calligraphy" width="32%" />
+  <img src="docs/screenshots/hanukkah-menorah.webp" alt="Hanukkah 9-Branch Menorah & Interactive Dreidel Ritual" width="32%" />
+  <img src="docs/screenshots/hindu-toran-cover.webp" alt="Jaipur Royal Marigold Toran & Brass Diyas Invitation" width="32%" />
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/shinto-shoji-cover.webp" alt="Kyoto Shinto Cedar Shoji Sliding Doors" width="32%" />
+  <img src="docs/screenshots/holo-prism-cover.webp" alt="Futuristic 2030 Spatial Holographic Glass Prism Pass" width="32%" />
+  <img src="docs/screenshots/gallery-public.webp" alt="Public 40-Example Multi-Faith Showcase Gallery" width="32%" />
+</p>
+
+> **Video Walkthrough & Complete Creator Guide:** Watch the 1080p showcase walkthrough ([docs/demo/invitecraft-showcase.mp4](docs/demo/invitecraft-showcase.mp4)) and read the full step-by-step manual in **[docs/HOW_TO_USE.md](docs/HOW_TO_USE.md)**.
+
 ---
 
 ## Why InviteCraft?
 
 Viral interactive invitations shouldn't require pasting brittle prompts into an LLM and figuring out how to host raw HTML files. **InviteCraft** gives anyone—on a cell phone or laptop—a studio to craft bespoke, tactile invitations in under two minutes:
 
+- **12 Tactile Cover Opening Transitions, 8 Architectural Card Formats, 17 Interactive Cultural Rituals & 12 60fps Canvas Motion-Graphics Atmospheres:** Every tradition feels genuinely authentic instead of repeating one generic template — including **Ramadan Maghrib Sunset & Fanous Lanterns** (slide the sun to dusk to light the lanterns & break the fast with dates), **Eid Hilal Crescent Sighting**, **Nikah Covenant Seal**, **Christian Sanctuary Unity Candles**, **Eastern Orthodox 3× Stefana Crowning**, **Hanukkah 9-Branch Menorah + Spinning Dreidel**, **Jewish Chuppah Glass & Torah Scroll**, **Interactive Passover Seder Plate**, **Hindu 5 Brass Diyas & Marigold Toran**, **Sikh 4 Sacred Laavan**, **Persian Sofreh Sugar Cones**, **East Asian Tea / San-san-kudo Pour & Kyoto Shoji Doors**, **Buddhist/Jain Sacred Lotus**, **Fiesta / Owambe Rhythm Burst**, and **2030 Futuristic Spatial Holographic Glass Prisms**.
+- **NavigatorsLab Telemetry & Frictionless Creator/Viewer Registration Funnel:** First-party visit, dwell, ritual completion, and music telemetry streams directly into NavigatorsLab's Admin Dashboard (`navigatorslab.com/admin`) and D1 (`0005_telemetry_and_registrations.sql`). Creators explore and customize freely and register free at Publish/Export; guests open cards with zero wall and see a gentle dismissible prompt only after 4 minutes of engaged interaction.
 - **40 Luxury Multi-Faith & Global Examples (Zero Basic Templates, 40 Unique Editorial WebP Covers + 41 Artworks):** Starting with **Christian (6)** (Cathedral Wedding, Eastern Orthodox Crowning, Infant Baptism, First Holy Communion, Christmas Eve Candlelight, Easter Sunrise Cloister), **Judaism (5)** (Jerusalem Chuppah Wedding, Bar Mitzvah, Bat Mitzvah Ballroom, Passover Seder, Hanukkah Menorah Salon), **Islam (5)** (Nikah & Walima, Eid Mubarak Feast, Mehndi & Qawwali Courtyard, Ramadan Crescent Majlis, Aqiqah Jasmine Blessing), **Hindu & Dharmic (5)** (Jaipur Royal Palace Wedding, South Indian Temple Muhurtham, Udaipur Sangeet, Diwali Festival of Lights, Sikh Anand Karaj), and **World Faiths (5)** (Kyoto Buddhist Lotus, Shinto Sakura Shrine, Persian Sofreh Aghd, Jain Marble Temple, Parsi Heritage Navjote) — plus **Global Weddings (6)** (Lake Como, Chinese Imperial Tea, Korean Hanok Paebaek, Santorini Cliffside, Nigerian Royal Owambe, French Château), **Milestones & Galas (5)** (Quinceañera Hacienda, Manhattan Midnight Gala, Tuscan Anniversary, Gilded Estate Jubilee, Conservatory Baby Shower), and **Arts, Honors & Tributes (3)** (Executive Summit, Charity Art Museum Gala, Celebration of Life).
 - **10 Studio-Mastered Google Lyria Instrumental Soundtracks & 10 Signature Luxury Themes:** Bespoke acoustic compositions (Cathedral Organ & Strings, Jerusalem Harp & Strings, Andalusian Oud & Ney Flute, Royal Palace Sitar & Santoor, Kyoto Lotus Koto & Bamboo, Mediterranean Villa Harp, Hacienda Classical Guitar, Conservatory Felt Piano, Manhattan Midnight Jazz, Sanctuary Peace Strings) mastered into seamless loops with live Studio auditioning, floating invitation visualizer pills, and standalone HTML audio support — paired with 10 signature tactile themes (`Cathedral Gold`, `Sapphire Silver`, `Emerald Arch`, `Crimson Folio`, `Saffron Royal`, `Kyoto Cedar`, `Ivory Wax Seal`, `Botanical Garden`, `Hacienda Rose`, `Midnight Gala`).
 - **Bilingual & RTL Script Headers + Personalized Guest Magic Links:** Toggle heirloom multi-faith script headers (`dir="rtl"` for Arabic *Bismillah*, Urdu *Dawat-e-Nikah*, Hebrew *Mazel Tov*, Persian *Sofreh Aghd*; plus Hindi Devanagari, Punjabi Gurmukhi, Chinese *囍*, Korean, Greek, and Spanish), and bulk-generate personalized family links (`?to=Dr.+%26+Mrs.+Khan&seats=4`) that greet guests by name on the cover and cap their RSVP party size.
@@ -56,6 +72,7 @@ wrangler d1 execute navigators-invites-db --remote --file=migrations/0001_init.s
 wrangler d1 execute navigators-invites-db --remote --file=migrations/0002_security_abuse.sql
 wrangler d1 execute navigators-invites-db --remote --file=migrations/0003_pin_access_control.sql
 wrangler d1 execute navigators-invites-db --remote --file=migrations/0004_blessings_dietary_expiry.sql
+wrangler d1 execute navigators-invites-db --remote --file=migrations/0005_telemetry_and_registrations.sql
 npm run cf:deploy
 ```
 

@@ -8,12 +8,13 @@ import {
   type ShowcaseExample,
 } from "../../shared/showcaseCatalog";
 import { resolveMusicTrack } from "../../shared/musicCatalog";
+import { RITUAL_META } from "../../shared/culturalConfig";
 import { THEMES } from "../../shared/themes";
 import { AmbientChimePlayer } from "../engine/audioEngine";
 import { InviteRenderer } from "../engine/InviteRenderer";
 import "../styles/studio.css";
 
-const DRAFT_KEY = "nl_invitecraft_draft_v4";
+const DRAFT_KEY = "nl_invitecraft_draft_v5";
 
 export const GalleryPage: React.FC = () => {
   const [category, setCategory] = useState<"All" | ShowcaseCategory>("All");
@@ -191,6 +192,9 @@ export const GalleryPage: React.FC = () => {
           {filtered.map((ex) => {
             const track = resolveMusicTrack(ex.musicPreset);
             const isPlaying = playingTrackId === ex.id;
+            const sampleCfg = ex.buildConfig();
+            const ritualLabel =
+              RITUAL_META.find((r) => r.id === sampleCfg.ritualType)?.label ?? "";
             return (
               <article
                 key={ex.id}
@@ -213,6 +217,11 @@ export const GalleryPage: React.FC = () => {
                   <span>
                     {ex.category} · {THEMES[ex.themeId].name}
                   </span>
+                  {ritualLabel && (
+                    <span style={{ fontSize: "0.68rem", color: "var(--nl-sky)", fontWeight: 600 }}>
+                      ✦ {ritualLabel}
+                    </span>
+                  )}
                   {track && <span className="st-example-music">♪ {track.title}</span>}
                   <div style={{ display: "flex", gap: "6px", marginTop: "10px", paddingTop: "8px", borderTop: "1px solid var(--nl-border)" }}>
                     <button

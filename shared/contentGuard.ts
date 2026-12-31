@@ -249,6 +249,8 @@ export function auditInviteContent(config: InviteConfig, requestedSlug?: string)
   const textFields: Array<[string, string]> = [
     ["Headline", config.headline],
     ["Eyebrow", config.eyebrow],
+    ["Greeting Badge", config.greetingBadge ?? ""],
+    ["Ritual Prompt", config.ritualPrompt ?? ""],
     ["Bilingual Header", config.bilingual?.secondaryHeader ?? ""],
     ["Bilingual Subtitle", config.bilingual?.secondarySubtitle ?? ""],
     ["Partner / Host 1", config.partnerOne],

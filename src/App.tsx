@@ -13,8 +13,10 @@ import { verifyPinOffline } from "../shared/pinCrypto";
 import { decodeConfigFromHash } from "../shared/urlCodec";
 import { ForgotPinModal } from "./components/ForgotPinModal";
 import { InvitePinGate } from "./components/InvitePinGate";
+import { NlRegistrationModal } from "./components/NlRegistrationModal";
 import { InviteRenderer } from "./engine/InviteRenderer";
 import { apiUrl } from "./lib/apiBase";
+import { initNlTelemetrySession, isNlRegistered, trackNlEvent } from "./lib/nlTelemetry";
 import "./styles/invite.css";
 
 const StudioApp = lazy(() =>
@@ -131,10 +133,57 @@ export const App: React.FC = () => {
   const [unlockToken, setUnlockToken] = useState<string>("");
   const [blessings, setBlessings] = useState<BlessingRecord[]>([]);
   const [forgotModalOpen, setForgotModalOpen] = useState<boolean>(false);
+  const [viewerRegPromptVisible, setViewerRegPromptVisible] = useState<boolean>(false);
+  const [viewerRegModalOpen, setViewerRegModalOpen] = useState<boolean>(false);
+  const [viewerRegDismissed, setViewerRegDismissed] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(
     route.mode === "guest-hosted" && !route.initialConfig && !route.initialLocked
   );
   const [error, setError] = useState<string | null>(null);
+
+  // Start NavigatorsLab first-party telemetry session for guest invites & public gallery
+  useEffect(() => {
+    if (route.mode === "studio") return;
+    return initNlTelemetrySession(
+      route.mode === "gallery" ? "invite-gallery" : "invite-viewer",
+      route.slug
+    );
+  }, [route.mode, route.slug]);
+
+  // Soft Viewer Registration Prompt: zero wall initially; after 4 minutes (240s) of visible
+  // interactive engagement on a guest invite, gently invite unregistered viewers to join free.
+  useEffect(() => {
+    if (
+      (route.mode !== "guest-hosted" && route.mode !== "guest-hash") ||
+      !guestConfig ||
+      viewerRegDismissed ||
+      isNlRegistered()
+    ) {
+      return;
+    }
+    const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+    const qaSec = params?.get("viewer_prompt_sec");
+    const targetSec =
+      qaSec && /^\d{1,3}$/.test(qaSec) ? Math.max(2, Number.parseInt(qaSec, 10)) : 240;
+
+    let engagedSec = 0;
+    const id = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      engagedSec += 1;
+      if (engagedSec >= targetSec) {
+        window.clearInterval(id);
+        if (!isNlRegistered()) {
+          setViewerRegPromptVisible(true);
+          trackNlEvent("gate_voluntary", {
+            section: "invite-viewer-4m",
+            target: "soft_banner_shown",
+            slug: route.slug,
+          });
+        }
+      }
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [route.mode, route.slug, guestConfig, viewerRegDismissed]);
 
   useEffect(() => {
     if (route.mode !== "guest-hosted" || !route.slug || route.initialConfig || route.initialLocked) {
@@ -527,6 +576,58 @@ export const App: React.FC = () => {
           onClose={() => setForgotModalOpen(false)}
         />
       )}
+
+      {/* Non-blocking 4-Minute Soft Registration Prompt for Engaged Viewers */}
+      {viewerRegPromptVisible && !viewerRegDismissed && !viewerRegModalOpen && (
+        <aside
+          className="ic-viewer-reg-banner"
+          role="dialog"
+          aria-label="Create your own interactive invitation"
+        >
+          <strong>Loved this interactive invitation?</strong>
+          <p>
+            Join NavigatorsLab free to craft your own luxury multi-faith or celebration invite with
+            Google Lyria music &amp; interactive rituals.
+          </p>
+          <div className="ic-viewer-reg-actions">
+            <button
+              type="button"
+              className="ic-viewer-reg-cta"
+              onClick={() => {
+                setViewerRegPromptVisible(false);
+                setViewerRegModalOpen(true);
+              }}
+            >
+              Register Free
+            </button>
+            <button
+              type="button"
+              className="ic-viewer-reg-dismiss"
+              onClick={() => {
+                setViewerRegPromptVisible(false);
+                setViewerRegDismissed(true);
+              }}
+            >
+              Maybe Later
+            </button>
+          </div>
+        </aside>
+      )}
+
+      <NlRegistrationModal
+        open={viewerRegModalOpen}
+        mode="viewer"
+        slug={route.slug}
+        onClose={() => {
+          setViewerRegModalOpen(false);
+          setViewerRegDismissed(true);
+        }}
+        onRegistered={() => {
+          setViewerRegModalOpen(false);
+          setViewerRegPromptVisible(false);
+          setViewerRegDismissed(true);
+        }}
+      />
     </>
   );
 };

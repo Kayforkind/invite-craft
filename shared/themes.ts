@@ -335,6 +335,56 @@ function makeBasePreset(
     occasion: "Wedding",
     themeId,
     coverStyle: def.defaultCover,
+    cardFormat:
+      themeId === "cathedral-gold"
+        ? "cathedral-arch"
+        : themeId === "emerald-arch"
+        ? "muqarnas-dome"
+        : themeId === "crimson-folio" || themeId === "saffron-royal"
+        ? "temple-mandap"
+        : themeId === "kyoto-cedar"
+        ? "zen-shoji"
+        : themeId === "ivory-wax" || themeId === "botanical-garden"
+        ? "mediterranean-frame"
+        : themeId === "midnight-deco"
+        ? "art-deco-prism"
+        : "royal-parchment",
+    ritualType:
+      themeId === "cathedral-gold"
+        ? "cathedral-unity-candle"
+        : themeId === "sapphire-silver"
+        ? "chuppah-mazel-glass"
+        : themeId === "emerald-arch"
+        ? "nikah-covenant-seal"
+        : themeId === "crimson-folio" || themeId === "saffron-royal"
+        ? "hindu-diya-agni"
+        : themeId === "kyoto-cedar"
+        ? "buddhist-jain-lotus"
+        : themeId === "hacienda-terracotta"
+        ? "fiesta-owambe-spark"
+        : themeId === "midnight-deco"
+        ? "future-hologram-pulse"
+        : "mediterranean-ribbon",
+    motionStyle:
+      themeId === "cathedral-gold"
+        ? "cathedral-sunbeams"
+        : themeId === "sapphire-silver"
+        ? "menorah-sparks"
+        : themeId === "emerald-arch"
+        ? "ramadan-lanterns"
+        : themeId === "crimson-folio" || themeId === "saffron-royal"
+        ? "marigold-agni"
+        : themeId === "kyoto-cedar"
+        ? "sakura-drift"
+        : themeId === "botanical-garden"
+        ? "eucalyptus-leaves"
+        : themeId === "hacienda-terracotta"
+        ? "fiesta-confetti"
+        : themeId === "midnight-deco"
+        ? "holo-aurora"
+        : "rose-petals",
+    greetingBadge: "",
+    ritualPrompt: "",
     revealStyle: def.defaultReveal,
     layoutTarget: "auto",
     mapDisplayMode: "embed",

@@ -46,24 +46,30 @@ import {
   X,
 } from "lucide-react";
 import {
-  COVER_STYLES,
   EVENT_ICONS,
   inviteConfigSchema,
-  PARTICLE_STYLES,
   sanitizeSlug,
   type BlessingRecord,
+  type CardFormatId,
   type CoverStyle,
   type EventItem,
   type InviteConfig,
   type InviteFeatures,
   type LayoutTarget,
   type MapDisplayMode,
+  type MotionStyleId,
   type MusicPreset,
-  type ParticleStyle,
+  type RitualTypeId,
   type RsvpAnalytics,
   type RsvpRecord,
   type ThemeId,
 } from "../../shared/schema";
+import {
+  CARD_FORMAT_META,
+  COVER_TRANSITION_META,
+  MOTION_STYLE_META,
+  RITUAL_META,
+} from "../../shared/culturalConfig";
 import { BILINGUAL_PRESETS, findBilingualPreset } from "../../shared/bilingualPresets";
 import {
   auditInviteContent,
@@ -87,12 +93,18 @@ import {
   LoadPublishedInviteModal,
   PersonalizedGuestLinksModal,
 } from "../components/HostToolsModals";
+import { NlRegistrationModal } from "../components/NlRegistrationModal";
 import { AmbientChimePlayer } from "../engine/audioEngine";
 import { InviteRenderer, type InviteSectionId } from "../engine/InviteRenderer";
 import { generateStandaloneHtml } from "../engine/htmlExporter";
 import { generateStoryCardBlob } from "../engine/storyCardExporter";
 import { processImageToWebp } from "../engine/webpProcessor";
 import { apiUrl } from "../lib/apiBase";
+import {
+  initNlTelemetrySession,
+  isNlRegistered,
+  trackNlEvent,
+} from "../lib/nlTelemetry";
 import "../styles/studio.css";
 
 type StudioMode = "quick" | "custom";
@@ -106,7 +118,7 @@ interface HostedState {
   mode: "hosted" | "hash";
 }
 
-const STORAGE_DRAFT_KEY = "nl_invitecraft_draft_v4";
+const STORAGE_DRAFT_KEY = "nl_invitecraft_draft_v5";
 const STORAGE_HOSTED_KEY = "nl_invitecraft_hosted_v1";
 
 const OCCASION_OPTIONS = [
@@ -163,22 +175,6 @@ const THEME_MONOGRAMS: Record<ThemeId, string> = {
   "botanical-garden": "✿",
   "hacienda-terracotta": "XV",
   "midnight-deco": "VIP",
-};
-
-const COVER_LABELS: Record<CoverStyle, string> = {
-  book: "Hardbound Book (3D Open)",
-  "wax-seal": "Sculpted Wax Seal Envelope",
-  "arch-slide": "Emerald Arch (Slide to Unseal)",
-  "botanical-fold": "Botanical Floral Gate",
-  "deco-pass": "Art Deco Gold VIP Pass",
-};
-
-const PARTICLE_LABELS: Record<ParticleStyle, string> = {
-  petals: "Rose Petals",
-  "gold-dust": "Golden Shimmer Dust",
-  leaves: "Eucalyptus Leaves",
-  confetti: "Celebration Confetti",
-  none: "None",
 };
 
 const CUSTOM_PAGES: Array<{ id: CustomPageId; step: number; label: string; section: InviteSectionId }> = [
@@ -330,6 +326,25 @@ export const StudioApp: React.FC = () => {
   const [hostDashTab, setHostDashTab] = useState<"rsvps" | "blessings">("rsvps");
   const [rsvpAnalytics, setRsvpAnalytics] = useState<RsvpAnalytics | null>(null);
   const [hostBlessings, setHostBlessings] = useState<BlessingRecord[]>([]);
+
+  // Creator Registration Gate: browse & edit 100% freely; require free registration on Generate / Publish / Export
+  const [creatorRegModalOpen, setCreatorRegModalOpen] = useState(false);
+  const [creatorRegActionLabel, setCreatorRegActionLabel] = useState("publish & generate your invitation");
+  const pendingCreatorActionRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return initNlTelemetrySession("invite-studio");
+  }, []);
+
+  const requireCreatorRegistration = (actionLabel: string, onAllowed: () => void) => {
+    if (isNlRegistered()) {
+      onAllowed();
+      return;
+    }
+    pendingCreatorActionRef.current = onAllowed;
+    setCreatorRegActionLabel(actionLabel);
+    setCreatorRegModalOpen(true);
+  };
 
   // Publishing & sharing state
   const [hosted, setHosted] = useState<HostedState | null>(() => {
@@ -502,6 +517,7 @@ export const StudioApp: React.FC = () => {
     setConfig(example.buildConfig());
     setExamplesModalOpen(false);
     setCoverResetKey((k) => k + 1);
+    trackNlEvent("click", { section: "invite-studio", target: `example:${example.id}` });
     showToast(`Loaded "${example.title}" — customize any page!`);
   };
 
@@ -536,7 +552,13 @@ export const StudioApp: React.FC = () => {
     }
   };
 
-  const handlePublish = async () => {
+  const handlePublish = () => {
+    requireCreatorRegistration("publish your live shareable invitation link", () => {
+      void executePublish();
+    });
+  };
+
+  const executePublish = async () => {
     if (!safetyAudit.ok) {
       showToast(`Blocked by Safety Filter: ${safetyAudit.reasons[0] ?? "Review flagged fields."}`);
       return;
@@ -646,22 +668,25 @@ export const StudioApp: React.FC = () => {
   };
 
   const handleExportHtml = () => {
-    if (!safetyAudit.ok) {
-      showToast(`Safety Filter: ${safetyAudit.reasons[0] ?? "Resolve flagged items before exporting."}`);
-      return;
-    }
-    const html = generateStandaloneHtml(config);
-    const blob = new Blob([html], { type: "text/html;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    const slug = sanitizeSlug(config.headline) || "invitation";
-    a.href = url;
-    a.download = `${slug}-invite.html`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-    showToast(`Exported standalone ${slug}-invite.html`);
+    requireCreatorRegistration("export your standalone HTML invitation", () => {
+      if (!safetyAudit.ok) {
+        showToast(`Safety Filter: ${safetyAudit.reasons[0] ?? "Resolve flagged items before exporting."}`);
+        return;
+      }
+      const html = generateStandaloneHtml(config);
+      const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const slug = sanitizeSlug(config.headline) || "invitation";
+      a.href = url;
+      a.download = `${slug}-invite.html`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      trackNlEvent("share", { section: "invite-studio", target: "export_html" });
+      showToast(`Exported standalone ${slug}-invite.html`);
+    });
   };
 
   const handleUploadCustomAudio = async (file: File | undefined) => {
@@ -696,7 +721,13 @@ export const StudioApp: React.FC = () => {
     }
   };
 
-  const handleExportStoryCard = async () => {
+  const handleExportStoryCard = () => {
+    requireCreatorRegistration("generate a 9:16 Save-the-Date Story Card", () => {
+      void executeExportStoryCard();
+    });
+  };
+
+  const executeExportStoryCard = async () => {
     if (!safetyAudit.ok) {
       showToast(`Safety Filter: ${safetyAudit.reasons[0] ?? "Resolve flagged items first."}`);
       return;
@@ -1487,20 +1518,86 @@ export const StudioApp: React.FC = () => {
                 </div>
               </section>
 
-              {/* Bento Card 4: Interactive Magic + Jump to Multi-Page Customizer */}
+              {/* Bento Card 4: Cultural Motion, Rituals & Interactive Magic */}
               <section className="st-bento-card">
                 <div className="st-card-head">
-                  <h2 className="st-card-title">Interactive Magic</h2>
+                  <h2 className="st-card-title">Cultural Rituals &amp; Motion</h2>
                   <button
                     type="button"
                     className="st-small-btn"
                     onClick={() => {
                       setStudioMode("custom");
-                      setCustomPage("events");
+                      setCustomPage("cover");
                     }}
                   >
                     Customize All 6 Pages →
                   </button>
+                </div>
+                <div className="st-field-stack" style={{ marginBottom: "10px" }}>
+                  <label className="st-label">
+                    Cover Opening Transition (12 Styles)
+                    <select
+                      className="st-select"
+                      value={config.coverStyle}
+                      onChange={(e) => {
+                        updateConfig("coverStyle", e.target.value as CoverStyle);
+                        setCoverResetKey((k) => k + 1);
+                      }}
+                    >
+                      {COVER_TRANSITION_META.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="st-label">
+                    Interactive Cultural Ritual (17 Traditions)
+                    <select
+                      className="st-select"
+                      value={config.ritualType ?? "mediterranean-ribbon"}
+                      onChange={(e) => {
+                        updateConfig("ritualType", e.target.value as RitualTypeId);
+                        setCoverResetKey((k) => k + 1);
+                      }}
+                    >
+                      {RITUAL_META.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="st-field-row">
+                    <label className="st-label">
+                      Card Frame (8 Formats)
+                      <select
+                        className="st-select"
+                        value={config.cardFormat ?? "royal-parchment"}
+                        onChange={(e) => updateConfig("cardFormat", e.target.value as CardFormatId)}
+                      >
+                        {CARD_FORMAT_META.map((f) => (
+                          <option key={f.id} value={f.id}>
+                            {f.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="st-label">
+                      Motion Graphics (12)
+                      <select
+                        className="st-select"
+                        value={config.motionStyle ?? "gold-dust"}
+                        onChange={(e) => updateConfig("motionStyle", e.target.value as MotionStyleId)}
+                      >
+                        {MOTION_STYLE_META.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
                 </div>
                 <div className="st-toggle-list">
                   {(
@@ -1581,7 +1678,7 @@ export const StudioApp: React.FC = () => {
                   </div>
                   <div className="st-field-stack">
                     <label className="st-label">
-                      Opening Cover Interaction
+                      Opening Cover Transition (12 Cultural &amp; Future Styles)
                       <select
                         className="st-select"
                         value={config.coverStyle}
@@ -1590,9 +1687,52 @@ export const StudioApp: React.FC = () => {
                           setCoverResetKey((k) => k + 1);
                         }}
                       >
-                        {COVER_STYLES.map((c) => (
-                          <option key={c} value={c}>
-                            {COVER_LABELS[c]}
+                        {COVER_TRANSITION_META.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.label} — {c.cultureHint}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className="st-field-row">
+                      <label className="st-label">
+                        Architectural Card Format (8)
+                        <select
+                          className="st-select"
+                          value={config.cardFormat ?? "royal-parchment"}
+                          onChange={(e) => updateConfig("cardFormat", e.target.value as CardFormatId)}
+                        >
+                          {CARD_FORMAT_META.map((f) => (
+                            <option key={f.id} value={f.id}>
+                              {f.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="st-label">
+                        Cultural Greeting Badge
+                        <input
+                          className="st-input"
+                          value={config.greetingBadge ?? ""}
+                          maxLength={60}
+                          onChange={(e) => updateConfig("greetingBadge", e.target.value)}
+                          placeholder="e.g. Ramadan Kareem · Mazel Tov!"
+                        />
+                      </label>
+                    </div>
+                    <label className="st-label">
+                      Interactive Cultural Ritual (17 Traditions)
+                      <select
+                        className="st-select"
+                        value={config.ritualType ?? "mediterranean-ribbon"}
+                        onChange={(e) => {
+                          updateConfig("ritualType", e.target.value as RitualTypeId);
+                          setCoverResetKey((k) => k + 1);
+                        }}
+                      >
+                        {RITUAL_META.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.label} — {r.cultureHint}
                           </option>
                         ))}
                       </select>
@@ -1617,15 +1757,15 @@ export const StudioApp: React.FC = () => {
                     </div>
                     <div className="st-field-row">
                       <label className="st-label">
-                        Floating Particles
+                        60fps Motion Graphics
                         <select
                           className="st-select"
-                          value={config.particleStyle}
-                          onChange={(e) => updateConfig("particleStyle", e.target.value as ParticleStyle)}
+                          value={config.motionStyle ?? "gold-dust"}
+                          onChange={(e) => updateConfig("motionStyle", e.target.value as MotionStyleId)}
                         >
-                          {PARTICLE_STYLES.map((p) => (
-                            <option key={p} value={p}>
-                              {PARTICLE_LABELS[p]}
+                          {MOTION_STYLE_META.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.label}
                             </option>
                           ))}
                         </select>
@@ -2630,7 +2770,15 @@ export const StudioApp: React.FC = () => {
               <Share2 size={14} />
               WhatsApp
             </a>
-            <button type="button" className="st-share-btn" onClick={() => setGuestLinksModalOpen(true)}>
+            <button
+              type="button"
+              className="st-share-btn"
+              onClick={() =>
+                requireCreatorRegistration("generate personalized guest magic links", () =>
+                  setGuestLinksModalOpen(true)
+                )
+              }
+            >
               <Users size={14} />
               Guest Links
             </button>
@@ -2985,6 +3133,25 @@ export const StudioApp: React.FC = () => {
           localStorage.setItem(STORAGE_HOSTED_KEY, JSON.stringify(nextHosted));
           setCoverResetKey((k) => k + 1);
           showToast(`Loaded "${loadedCfg.headline}" — make edits and click Update Link!`);
+        }}
+      />
+
+      {/* Creator Registration Gate (Zero barrier to browse/edit; registers free on Publish/Export) */}
+      <NlRegistrationModal
+        open={creatorRegModalOpen}
+        mode="creator"
+        actionLabel={creatorRegActionLabel}
+        slug={hosted?.slug}
+        onClose={() => {
+          setCreatorRegModalOpen(false);
+          pendingCreatorActionRef.current = null;
+        }}
+        onRegistered={(user) => {
+          setCreatorRegModalOpen(false);
+          showToast(`Welcome to NavigatorsLab, ${user.name}!`);
+          const next = pendingCreatorActionRef.current;
+          pendingCreatorActionRef.current = null;
+          if (next) next();
         }}
       />
 

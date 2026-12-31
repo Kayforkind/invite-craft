@@ -5,6 +5,18 @@ import {
   isAllowedMapUrl,
   isAllowedPhotoAlbumUrl,
 } from "./contentGuard";
+import {
+  CARD_FORMAT_IDS,
+  COVER_TRANSITION_IDS,
+  MOTION_STYLE_IDS,
+  RITUAL_TYPE_IDS,
+  type CardFormatId,
+  type MotionStyleId,
+  type RitualTypeId,
+} from "./culturalConfig";
+
+export type { CardFormatId, MotionStyleId, RitualTypeId };
+export { CARD_FORMAT_IDS, MOTION_STYLE_IDS, RITUAL_TYPE_IDS };
 
 export const THEME_IDS = [
   "crimson-folio",
@@ -21,13 +33,7 @@ export const THEME_IDS = [
 
 export type ThemeId = (typeof THEME_IDS)[number];
 
-export const COVER_STYLES = [
-  "book",
-  "wax-seal",
-  "arch-slide",
-  "botanical-fold",
-  "deco-pass",
-] as const;
+export const COVER_STYLES = COVER_TRANSITION_IDS;
 
 export type CoverStyle = (typeof COVER_STYLES)[number];
 
@@ -271,6 +277,11 @@ export const inviteConfigSchema = z.object({
   occasion: z.string().min(1).max(40).default("Wedding"),
   themeId: z.enum(THEME_IDS).default("crimson-folio"),
   coverStyle: z.enum(COVER_STYLES).default("book"),
+  cardFormat: z.enum(CARD_FORMAT_IDS).default("royal-parchment"),
+  ritualType: z.enum(RITUAL_TYPE_IDS).default("mediterranean-ribbon"),
+  motionStyle: z.enum(MOTION_STYLE_IDS).default("gold-dust"),
+  greetingBadge: z.string().max(60).default(""),
+  ritualPrompt: z.string().max(120).default(""),
   revealStyle: z.enum(REVEAL_STYLES).default("tassel-scroll"),
   layoutTarget: z.enum(LAYOUT_TARGETS).default("auto"),
   mapDisplayMode: z.enum(MAP_DISPLAY_MODES).default("embed"),

@@ -37,8 +37,17 @@ export const BILINGUAL_PRESETS: BilingualScriptPreset[] = [
     subtitle: "آپ کی تشریف آوری باعثِ مسرت و برکت ہوگی",
   },
   {
+    id: "arabic-ramadan",
+    label: "Arabic · Ramadan Kareem & Iftar",
+    scriptName: "Arabic (RTL)",
+    dir: "rtl",
+    fontFamily: "'Amiri', 'Noto Naskh Arabic', Georgia, serif",
+    header: "رَمَضَانُ كَرِيمٌ · شَهْرُ الرَّحْمَةِ وَالْبَرَكَةِ",
+    subtitle: "اللَّهُمَّ لَكَ صُمْتُ وَعَلَى رِزْقِكَ أَفْطَرْتُ",
+  },
+  {
     id: "arabic-eid",
-    label: "Arabic · Eid & Ramadan Mubarak",
+    label: "Arabic · Eid Mubarak",
     scriptName: "Arabic (RTL)",
     dir: "rtl",
     fontFamily: "'Amiri', 'Noto Naskh Arabic', Georgia, serif",

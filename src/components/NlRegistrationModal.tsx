@@ -1,0 +1,341 @@
+import React, { useEffect, useRef, useState } from "react";
+import { Check, ShieldCheck, Sparkles, UserPlus, X } from "lucide-react";
+import {
+  getOrCreateVisitorId,
+  saveLocalRegistration,
+  trackNlEvent,
+  type RegisteredUserInfo,
+} from "../lib/nlTelemetry";
+import { apiUrl } from "../lib/apiBase";
+
+const NL_TURNSTILE_SITEKEY = "0x4AAAAAAGdpu9fJiCRqYF5K";
+const NL_SUBSCRIBE_URL = "https://insights.navigatorslab.com/api/subscribe";
+
+declare global {
+  interface Window {
+    turnstile?: {
+      render: (
+        el: HTMLElement,
+        opts: Record<string, unknown>
+      ) => string;
+      reset: (id?: string) => void;
+      remove?: (id: string) => void;
+    };
+  }
+}
+
+export interface NlRegistrationModalProps {
+  open: boolean;
+  mode: "creator" | "viewer";
+  actionLabel?: string;
+  slug?: string;
+  onClose: () => void;
+  onRegistered: (user: RegisteredUserInfo) => void;
+}
+
+function isNavigatorsProdDomain(): boolean {
+  if (typeof window === "undefined") return false;
+  const h = window.location.hostname.toLowerCase();
+  return h === "navigatorslab.com" || h.endsWith(".navigatorslab.com");
+}
+
+export const NlRegistrationModal: React.FC<NlRegistrationModalProps> = ({
+  open,
+  mode,
+  actionLabel = "publish & generate your invitation",
+  slug,
+  onClose,
+  onRegistered,
+}) => {
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [location, setLocation] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [tsToken, setTsToken] = useState("");
+  const tsSlotRef = useRef<HTMLDivElement | null>(null);
+  const tsWidgetIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    trackNlEvent(mode === "creator" ? "gate_required" : "gate_voluntary", {
+      section: `invite-${mode}-gate`,
+      target: actionLabel,
+      slug,
+    });
+
+    if (!isNavigatorsProdDomain()) return;
+
+    let cancelled = false;
+    const mountWidget = () => {
+      if (cancelled || !tsSlotRef.current || !window.turnstile || tsWidgetIdRef.current) return;
+      tsWidgetIdRef.current = window.turnstile.render(tsSlotRef.current, {
+        sitekey: NL_TURNSTILE_SITEKEY,
+        action: "subscribe",
+        appearance: "interaction-only",
+        execution: "render",
+        "refresh-expired": "auto",
+        callback: (tok: string) => setTsToken(tok),
+        "expired-callback": () => setTsToken(""),
+        "error-callback": () => setTsToken(""),
+      });
+    };
+
+    if (window.turnstile) {
+      mountWidget();
+    } else {
+      const existingScript = document.querySelector<HTMLScriptElement>(
+        'script[src*="challenges.cloudflare.com/turnstile"]'
+      );
+      if (existingScript) {
+        existingScript.addEventListener("load", mountWidget, { once: true });
+      } else {
+        const s = document.createElement("script");
+        s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+        s.async = true;
+        s.defer = true;
+        s.onload = mountWidget;
+        document.head.appendChild(s);
+      }
+    }
+
+    return () => {
+      cancelled = true;
+      if (tsWidgetIdRef.current && window.turnstile?.remove) {
+        try {
+          window.turnstile.remove(tsWidgetIdRef.current);
+        } catch {
+          // ignore
+        }
+      }
+      tsWidgetIdRef.current = null;
+    };
+  }, [open, mode, actionLabel, slug]);
+
+  if (!open) return null;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = name.trim();
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanLoc = location.trim();
+
+    if (cleanName.length < 2) {
+      setError("Please enter your name (at least 2 characters).");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+      setError("Please enter a valid email address.");
+      return;
+    }
+
+    setBusy(true);
+    setError(null);
+    const vid = getOrCreateVisitorId();
+    const source = mode === "creator" ? "invite-craft-creator" : "invite-craft-viewer";
+
+    try {
+      // 1. Register directly with central NavigatorsLab ecosystem (sets .navigatorslab.com ni_reader=1 cookie!)
+      if (isNavigatorsProdDomain()) {
+        const subRes = await fetch(NL_SUBSCRIBE_URL, {
+          method: "POST",
+          mode: "cors",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: cleanEmail,
+            name: cleanName,
+            location: cleanLoc || undefined,
+            source,
+            tags: ["invite-craft", mode],
+            turnstileToken: tsToken || undefined,
+            marketingConsent: true,
+          }),
+        });
+        const subData = (await subRes.json().catch(() => ({}))) as {
+          ok?: boolean;
+          error?: string;
+        };
+        if (!subRes.ok || !subData.ok) {
+          if (window.turnstile && tsWidgetIdRef.current) {
+            window.turnstile.reset(tsWidgetIdRef.current);
+          }
+          setError(
+            subData.error ||
+              "Could not verify registration right now. Please complete the quick check and retry."
+          );
+          setBusy(false);
+          return;
+        }
+      }
+
+      // 2. Mirror registration into InviteCraft's D1 ledger for local analytics & open-source self-hosters
+      await fetch(apiUrl("/register"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: cleanEmail,
+          name: cleanName,
+          location: cleanLoc,
+          role: mode,
+          source,
+          vid,
+        }),
+      }).catch(() => undefined);
+
+      const user: RegisteredUserInfo = {
+        email: cleanEmail,
+        name: cleanName,
+        location: cleanLoc || undefined,
+        role: mode,
+        registeredAt: new Date().toISOString(),
+      };
+      saveLocalRegistration(user);
+      trackNlEvent("gate_converted", {
+        section: `invite-${mode}-gate`,
+        target: source,
+        slug,
+      });
+      trackNlEvent("signup", {
+        section: "invite-craft",
+        target: source,
+        slug,
+      });
+      onRegistered(user);
+    } catch {
+      setError("Network error while registering. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div
+      className="st-modal-bg"
+      style={{ zIndex: 120 }}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Free NavigatorsLab Registration"
+    >
+      <div className="st-modal" style={{ maxWidth: "460px" }}>
+        <div className="st-modal-head">
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <UserPlus size={18} style={{ color: "var(--nl-accent, #059669)" }} />
+            <h2 style={{ margin: 0, fontSize: "1.05rem" }}>
+              {mode === "creator"
+                ? "Free Creator Registration"
+                : "Create Your Own Interactive Invite"}
+            </h2>
+          </div>
+          <button type="button" className="st-icon-btn" aria-label="Close" onClick={onClose}>
+            <X size={16} />
+          </button>
+        </div>
+
+        <p style={{ margin: "0 0 12px", fontSize: "0.84rem", color: "var(--nl-muted, #475569)", lineHeight: 1.5 }}>
+          {mode === "creator" ? (
+            <>
+              Browsing &amp; customizing all 40 templates is completely open. Register your free{" "}
+              <strong>NavigatorsLab</strong> account once to <strong>{actionLabel}</strong>, unlock
+              hosted links, and access all NavigatorsLab tools.
+            </>
+          ) : (
+            <>
+              Enjoying this interactive invitation? Register free with <strong>NavigatorsLab</strong>{" "}
+              to craft your own luxury multi-faith or celebration invitation in under 2 minutes.
+            </>
+          )}
+        </p>
+
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: "6px",
+            marginBottom: "12px",
+            fontSize: "0.72rem",
+            color: "#059669",
+            fontWeight: 600,
+          }}
+        >
+          <span><Check size={12} style={{ display: "inline" }} /> 100% Free Forever</span>
+          <span>· <Check size={12} style={{ display: "inline" }} /> 40 Luxury Examples</span>
+          <span>· <Check size={12} style={{ display: "inline" }} /> 10 Google Lyria Tracks</span>
+        </div>
+
+        <form onSubmit={(e) => void handleSubmit(e)} className="st-field-stack">
+          <label className="st-label">
+            Your Name
+            <input
+              type="text"
+              className="st-input"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Sarah Khan"
+              maxLength={80}
+              required
+            />
+          </label>
+          <label className="st-label">
+            Email Address
+            <input
+              type="email"
+              className="st-input"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@example.com"
+              maxLength={140}
+              required
+            />
+          </label>
+          <label className="st-label">
+            City / Country (optional)
+            <input
+              type="text"
+              className="st-input"
+              value={location}
+              onChange={(e) => setLocation(e.target.value)}
+              placeholder="e.g. Chicago, USA"
+              maxLength={80}
+            />
+          </label>
+
+          {/* Cloudflare Turnstile inline human check (renders only on navigatorslab.com) */}
+          <div ref={tsSlotRef} style={{ minHeight: "6px" }} />
+
+          {error && (
+            <div className="st-safety-warn" role="alert">
+              {error}
+            </div>
+          )}
+
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "4px" }}>
+            <button type="button" className="st-small-btn" onClick={onClose}>
+              {mode === "viewer" ? "Maybe Later" : "Back to Preview"}
+            </button>
+            <button type="submit" className="st-publish-btn" disabled={busy}>
+              <Sparkles size={14} />
+              {busy
+                ? "Registering..."
+                : mode === "creator"
+                ? "Register & Continue"
+                : "Join NavigatorsLab Free"}
+            </button>
+          </div>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "5px",
+              fontSize: "0.7rem",
+              color: "var(--nl-muted, #64748b)",
+            }}
+          >
+            <ShieldCheck size={12} />
+            <span>One-time registration unlocks all NavigatorsLab apps. Unsubscribe anytime.</span>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};

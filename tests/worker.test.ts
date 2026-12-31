@@ -876,5 +876,50 @@ describe("Cloudflare Worker API, Server-Side PIN Gates, Per-Event PINs & Forgot-
     expect(
       (await worker.fetch(new Request("https://navigatorslab.com/invite/past-archived-demo"), env)).status
     ).toBe(410);
+
+    // 8. Telemetry beacon & Creator/Viewer Registration endpoints
+    const telRes = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/api/telemetry", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "11.0.0.6" },
+        body: JSON.stringify({
+          vid: "inv_test12345",
+          device: "mobile",
+          events: [{ type: "pageview", slug: "zain-amina-test", section: "invite-viewer" }],
+        }),
+      }),
+      env
+    );
+    expect(telRes.status).toBe(202);
+
+    expect(
+      (
+        await worker.fetch(
+          new Request("https://navigatorslab.com/invite/api/register", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "CF-Connecting-IP": "11.0.0.6" },
+            body: JSON.stringify({ email: "bad-email", name: "A" }),
+          }),
+          env
+        )
+      ).status
+    ).toBe(400);
+
+    const regRes = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/api/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "11.0.0.6" },
+        body: JSON.stringify({
+          email: "creator@example.com",
+          name: "Sarah Khan",
+          location: "Chicago",
+          role: "creator",
+          source: "invite-craft-creator",
+          vid: "inv_test12345",
+        }),
+      }),
+      env
+    );
+    expect(regRes.status).toBe(201);
   });
 });

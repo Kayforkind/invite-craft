@@ -32,6 +32,12 @@ import {
   verifySecretPbkdf2,
   verifyUnlockToken,
 } from "../shared/pinCrypto";
+import {
+  CARD_FORMAT_META,
+  COVER_TRANSITION_META,
+  MOTION_STYLE_META,
+  RITUAL_META,
+} from "../shared/culturalConfig";
 import { LYRIA_TRACKS, resolveMusicTrack } from "../shared/musicCatalog";
 import { clonePreset, THEME_LIST } from "../shared/themes";
 import {
@@ -73,6 +79,47 @@ describe("Schema validation, 40 Luxury Multi-Faith & Global Examples, 10 Themes,
     // Zero duplicate cover art across all 40 luxury examples
     const coverSet = new Set(SHOWCASE_EXAMPLES.map((ex) => ex.previewImage));
     expect(coverSet.size).toBe(40);
+
+    // Rich diversity across 12 cover transitions, 8 card formats, 17 interactive cultural rituals & 12 motion styles
+    expect(COVER_TRANSITION_META.length).toBe(12);
+    expect(CARD_FORMAT_META.length).toBe(8);
+    expect(RITUAL_META.length).toBe(17);
+    expect(MOTION_STYLE_META.length).toBe(13);
+
+    const usedCovers = new Set<string>();
+    const usedFormats = new Set<string>();
+    const usedRituals = new Set<string>();
+    const usedMotions = new Set<string>();
+    for (const ex of SHOWCASE_EXAMPLES) {
+      const c = ex.buildConfig();
+      usedCovers.add(c.coverStyle);
+      usedFormats.add(c.cardFormat);
+      usedRituals.add(c.ritualType);
+      usedMotions.add(c.motionStyle);
+    }
+    expect(usedCovers.size).toBeGreaterThanOrEqual(11);
+    expect(usedFormats.size).toBe(8);
+    expect(usedRituals.size).toBe(17);
+    expect(usedMotions.size).toBeGreaterThanOrEqual(10);
+
+    // Spot-check signature cultural accuracy across faith & futuristic events
+    const ramadan = SHOWCASE_EXAMPLES.find((e) => e.id === "ramadan-iftar-majlis")!.buildConfig();
+    expect(ramadan.ritualType).toBe("ramadan-iftar-sunset");
+    expect(ramadan.coverStyle).toBe("crescent-lantern");
+    expect(ramadan.bilingual.dir).toBe("rtl");
+
+    const orthodox = SHOWCASE_EXAMPLES.find((e) => e.id === "orthodox-crowning-wedding")!.buildConfig();
+    expect(orthodox.ritualType).toBe("orthodox-stefana-crowns");
+    expect(orthodox.coverStyle).toBe("cathedral-doors");
+
+    const hanukkah = SHOWCASE_EXAMPLES.find((e) => e.id === "hanukkah-festival-lights")!.buildConfig();
+    expect(hanukkah.ritualType).toBe("hanukkah-menorah-light");
+    expect(hanukkah.bilingual.dir).toBe("rtl");
+
+    const futuristic = SHOWCASE_EXAMPLES.find((e) => e.id === "manhattan-30th-gala")!.buildConfig();
+    expect(futuristic.coverStyle).toBe("holo-prism");
+    expect(futuristic.cardFormat).toBe("kinetic-glass");
+    expect(futuristic.ritualType).toBe("future-hologram-pulse");
 
     // Legacy music preset fallback mapping works seamlessly
     expect(resolveMusicTrack("royal-harp")?.id).toBe("italian-villa-harp");

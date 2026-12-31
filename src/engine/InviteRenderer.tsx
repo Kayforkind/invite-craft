@@ -49,16 +49,15 @@ import {
   parseLocalIsoDate,
 } from "../../shared/calendar";
 import { AmbientChimePlayer } from "./audioEngine";
+import { CoverTransitions } from "./CoverTransitions";
+import { CulturalRitualStage } from "./CulturalRitualStage";
 import {
-  ArtDecoFrameSvg,
-  BotanicalCornerSvg,
   DefaultStoryBackdrop,
   EventIconGlyph,
-  FiligreeCorner,
-  IslamicArchSvg,
-  LaurelCrest,
   RouteMapIllustration,
 } from "./InviteArt";
+import { MotionCanvas } from "./MotionCanvas";
+import { trackNlEvent } from "../lib/nlTelemetry";
 import "../styles/invite.css";
 
 export type InviteSectionId = "cover" | "hero" | "date" | "events" | "story" | "venue" | "rsvp";
@@ -84,26 +83,6 @@ export interface InviteRendererProps {
     payload: BlessingSubmission
   ) => Promise<{ ok: boolean; blessing?: BlessingRecord; error?: string }>;
 }
-
-const PARTICLE_SEEDS = Array.from({ length: 14 }, (_, idx) => ({
-  id: idx,
-  left: `${(idx * 7.3 + 4) % 94}%`,
-  delay: `${(idx * 0.9) % 7}s`,
-  dur: `${9 + (idx % 5) * 1.8}s`,
-  drift: `${idx % 2 === 0 ? 28 : -28}px`,
-}));
-
-const BURST_DOTS = Array.from({ length: 18 }, (_, i) => {
-  const angle = (i / 18) * Math.PI * 2;
-  const radius = 58 + (i % 3) * 32;
-  const colors = ["#E11D48", "#D9B061", "#F59E0B", "#EC4899", "#10B981", "#FDE68A"];
-  return {
-    id: i,
-    bx: `${Math.round(Math.cos(angle) * radius)}px`,
-    by: `${Math.round(Math.sin(angle) * radius - 22)}px`,
-    bg: colors[i % colors.length] ?? "#D9B061",
-  };
-});
 
 const ABUSE_LABELS: Record<AbuseReason, string> = {
   phishing: "Phishing / Fake login or financial scam",
@@ -152,19 +131,11 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
   // Section refs for smooth multi-page preview syncing inside the Studio
   const sectionRefs = useRef<Partial<Record<InviteSectionId, HTMLElement | null>>>({});
 
-  // Cover reveal state
+  // Cover reveal & interactive cultural ritual state
   const [coverState, setCoverState] = useState<"closed" | "opening" | "open">(() =>
     config.features.coverReveal ? "closed" : "open"
   );
-  const [slidePct, setSlidePct] = useState(0);
-  const slideTrackRef = useRef<HTMLDivElement | null>(null);
-  const isSlidingRef = useRef(false);
-
-  // Tassel pull-to-reveal state
-  const [tasselProgress, setTasselProgress] = useState(() => (config.features.tasselPull ? 0 : 1));
   const [tasselRevealed, setTasselRevealed] = useState(() => !config.features.tasselPull);
-  const [showBurst, setShowBurst] = useState(false);
-  const tasselStartY = useRef<number | null>(null);
 
   // Festivities 3D deck & Per-Event PIN lock states
   const [activeEventIdx, setActiveEventIdx] = useState(0);
@@ -248,7 +219,6 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
   // Reset cover when toggled or replayed
   useEffect(() => {
     setCoverState(config.features.coverReveal ? "closed" : "open");
-    setSlidePct(0);
   }, [config.features.coverReveal, config.coverStyle, coverResetKey]);
 
   // Multi-page studio navigation sync: automatically open cover and scroll preview to the page being edited
@@ -262,7 +232,6 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
     }
     setCoverState("open");
     if (activeSection === "date") {
-      setTasselProgress(1);
       setTasselRevealed(true);
     }
     window.setTimeout(() => {
@@ -273,16 +242,14 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
     }, 60);
   }, [embedded, activeSection, config.features.coverReveal]);
 
-  // Reset tassel if toggled
+  // Reset cultural ritual if toggled or replayed
   useEffect(() => {
     if (!config.features.tasselPull) {
-      setTasselProgress(1);
       setTasselRevealed(true);
     } else if (coverResetKey > 0) {
-      setTasselProgress(0);
       setTasselRevealed(false);
     }
-  }, [config.features.tasselPull, coverResetKey]);
+  }, [config.features.tasselPull, config.ritualType, coverResetKey]);
 
   // Keep event deck index valid when events change
   useEffect(() => {
@@ -395,6 +362,9 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
   const handleOpenCover = () => {
     if (coverState !== "closed") return;
     setCoverState("opening");
+    if (!embedded) {
+      trackNlEvent("click", { section: "invite-cover", target: `open:${config.coverStyle}` });
+    }
     if (
       config.features.ambientMusic &&
       hasAnyMusic &&
@@ -408,78 +378,22 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
           config.musicVolume ?? 0.68
         ) ?? false;
       setAudioPlaying(started);
+      if (started) {
+        trackNlEvent("audio", { section: "invite-music", target: activeTrackTitle });
+      }
     }
     window.setTimeout(() => {
       setCoverState("open");
-    }, 680);
+    }, 760);
   };
 
-  const handleSlidePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    isSlidingRef.current = true;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    updateSlideFromClientX(e.clientX);
-  };
-
-  const handleSlidePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!isSlidingRef.current) return;
-    updateSlideFromClientX(e.clientX);
-  };
-
-  const handleSlidePointerUp = () => {
-    isSlidingRef.current = false;
-    if (slidePct >= 0.72) {
-      setSlidePct(1);
-      handleOpenCover();
-    } else {
-      setSlidePct(0);
-    }
-  };
-
-  const updateSlideFromClientX = (clientX: number) => {
-    const track = slideTrackRef.current;
-    if (!track) return;
-    const rect = track.getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (clientX - rect.left - 22) / (rect.width - 46)));
-    setSlidePct(ratio);
-    if (ratio >= 0.88) {
-      isSlidingRef.current = false;
-      handleOpenCover();
-    }
-  };
-
-  const triggerTasselReveal = () => {
-    setTasselProgress(1);
-    if (!tasselRevealed) {
-      setTasselRevealed(true);
-      setShowBurst(true);
-      window.setTimeout(() => setShowBurst(false), 1300);
-    }
-  };
-
-  const handleTasselPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (tasselRevealed) return;
-    tasselStartY.current = e.clientY;
-    e.currentTarget.setPointerCapture(e.pointerId);
-  };
-
-  const handleTasselPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (tasselStartY.current === null || tasselRevealed) return;
-    const dy = Math.max(0, e.clientY - tasselStartY.current);
-    const pct = Math.min(1, dy / 95);
-    setTasselProgress(pct);
-    if (pct >= 0.72) {
-      tasselStartY.current = null;
-      triggerTasselReveal();
-    }
-  };
-
-  const handleTasselPointerUp = () => {
-    if (tasselStartY.current === null) return;
-    tasselStartY.current = null;
-    if (tasselProgress >= 0.45) {
-      triggerTasselReveal();
-    } else {
-      setTasselProgress(0);
+  const handleRitualComplete = () => {
+    setTasselRevealed(true);
+    if (!embedded) {
+      trackNlEvent("reaction", {
+        section: "invite-ritual",
+        target: `ritual_complete:${config.ritualType}`,
+      });
     }
   };
 
@@ -731,6 +645,7 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
         .join(" ")}
       style={cssVars}
       data-theme={config.themeId}
+      data-format={config.cardFormat ?? "royal-parchment"}
     >
       {/* Studio Interactive PIN Gate Preview */}
       {showStudioPinGate && (
@@ -749,234 +664,26 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
           }}
         />
       )}
-      {/* Floating ambient particles */}
-      {config.features.particles && config.particleStyle !== "none" && (
-        <div className="ic-particles" aria-hidden="true">
-          {PARTICLE_SEEDS.map((p) => (
-            <span
-              key={p.id}
-              className={`ic-particle is-${config.particleStyle}`}
-              style={
-                {
-                  left: p.left,
-                  "--delay": p.delay,
-                  "--dur": p.dur,
-                  "--drift": p.drift,
-                } as React.CSSProperties
-              }
-            />
-          ))}
-        </div>
+
+      {/* 60fps Cultural Motion-Graphics Canvas Layer */}
+      {config.features.particles && (config.motionStyle ?? "gold-dust") !== "none" && (
+        <MotionCanvas
+          styleId={config.motionStyle ?? "gold-dust"}
+          accentColor={activeAccent}
+          primaryColor={config.customPalette.primary ?? theme.palette.primary}
+          isDark={theme.isDarkBody}
+        />
       )}
 
-      {/* Tactile Cover Gate */}
-      {config.features.coverReveal && coverState !== "open" && (
-        <div
-          className={`ic-cover-gate ${coverState === "opening" ? "is-opening" : ""}`}
-          role="dialog"
-          aria-modal={!embedded}
-          aria-label={`${config.headline} invitation cover`}
-        >
-          {config.coverStyle === "book" && (
-            <div
-              className="ic-cover-book"
-              role="button"
-              tabIndex={0}
-              onClick={handleOpenCover}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  handleOpenCover();
-                }
-              }}
-            >
-              <div className="ic-cover-spine" aria-hidden="true" />
-              <FiligreeCorner className="ic-corner tl" />
-              <FiligreeCorner className="ic-corner tr" />
-              <FiligreeCorner className="ic-corner bl" />
-              <FiligreeCorner className="ic-corner br" />
-              <LaurelCrest monogram={config.monogram || "A & A"} />
-              <div>
-                {guestPersonalization.guestLabel && (
-                  <div className="ic-guest-banner">
-                    Prepared for {guestPersonalization.guestLabel}
-                  </div>
-                )}
-                {config.bilingual?.enabled && config.bilingual.secondaryHeader && (
-                  <div
-                    className="ic-bilingual-cover"
-                    dir={config.bilingual.dir}
-                    style={{ fontFamily: bilingualFont }}
-                  >
-                    {config.bilingual.secondaryHeader}
-                  </div>
-                )}
-                <h1 className="ic-cover-title">{config.headline}</h1>
-                <div className="ic-cover-sub">{config.coverSubtitle}</div>
-              </div>
-              <span className="ic-tap-cta">{config.coverCta || "TAP TO OPEN"}</span>
-            </div>
-          )}
-
-          {config.coverStyle === "wax-seal" && (
-            <div
-              className="ic-cover-envelope"
-              role="button"
-              tabIndex={0}
-              onClick={handleOpenCover}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  handleOpenCover();
-                }
-              }}
-            >
-              <div className="ic-envelope-pocket">
-                <div className="ic-envelope-flap" />
-                <div className="ic-satin-ribbon" />
-                <div style={{ position: "relative", zIndex: 4, marginTop: "6px" }}>
-                  {guestPersonalization.guestLabel && (
-                    <div className="ic-guest-banner is-light">
-                      Prepared for {guestPersonalization.guestLabel}
-                    </div>
-                  )}
-                  <h1 className="ic-cover-title" style={{ color: "#3C342D" }}>
-                    {config.headline}
-                  </h1>
-                  <div className="ic-cover-sub" style={{ color: "#766A60" }}>
-                    {config.occasion}
-                  </div>
-                </div>
-                <div className="ic-wax-seal" aria-hidden="true">
-                  {config.monogram || "C & J"}
-                </div>
-                <span
-                  className="ic-tap-cta"
-                  style={{ color: "#4A4038", borderColor: "rgba(90,77,67,0.45)", zIndex: 4 }}
-                >
-                  {config.coverCta || "TAP SEAL TO OPEN"}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {config.coverStyle === "arch-slide" && (
-            <div className="ic-cover-arch">
-              <IslamicArchSvg />
-              <div style={{ position: "relative", zIndex: 3, marginTop: "42px" }}>
-                {guestPersonalization.guestLabel && (
-                  <div className="ic-guest-banner">
-                    Prepared for {guestPersonalization.guestLabel}
-                  </div>
-                )}
-                {config.bilingual?.enabled && config.bilingual.secondaryHeader && (
-                  <div
-                    className="ic-bilingual-cover"
-                    dir={config.bilingual.dir}
-                    style={{ fontFamily: bilingualFont }}
-                  >
-                    {config.bilingual.secondaryHeader}
-                  </div>
-                )}
-                <div className="ic-cover-sub" style={{ marginBottom: "10px" }}>
-                  {config.occasion}
-                </div>
-                <h1 className="ic-cover-title">{config.headline}</h1>
-                <div className="ic-cover-sub" style={{ marginTop: "10px" }}>
-                  {config.coverSubtitle}
-                </div>
-              </div>
-              <div
-                ref={slideTrackRef}
-                className="ic-slide-track"
-                role="button"
-                tabIndex={0}
-                aria-label={config.coverCta || "Slide to unseal"}
-                onClick={handleOpenCover}
-                onPointerDown={handleSlidePointerDown}
-                onPointerMove={handleSlidePointerMove}
-                onPointerUp={handleSlidePointerUp}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    handleOpenCover();
-                  }
-                }}
-              >
-                <div
-                  className="ic-slide-thumb"
-                  style={{ transform: `translateX(${Math.round(slidePct * 182)}px)` }}
-                >
-                  →
-                </div>
-                <span className="ic-slide-label">{config.coverCta || "SLIDE TO UNSEAL"}</span>
-              </div>
-            </div>
-          )}
-
-          {config.coverStyle === "botanical-fold" && (
-            <div
-              className="ic-cover-botanical"
-              role="button"
-              tabIndex={0}
-              onClick={handleOpenCover}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  handleOpenCover();
-                }
-              }}
-            >
-              <BotanicalCornerSvg />
-              <BotanicalCornerSvg flip />
-              <div className="ic-cover-sub" style={{ color: "#6B8E76", zIndex: 2 }}>
-                {config.monogram || config.occasion}
-              </div>
-              <h1 className="ic-cover-title" style={{ color: "#9E5840", zIndex: 2 }}>
-                {config.headline}
-              </h1>
-              <div className="ic-cover-sub" style={{ color: "#6F6861", zIndex: 2 }}>
-                {config.coverSubtitle}
-              </div>
-              <span
-                className="ic-tap-cta"
-                style={{ color: "#9E5840", borderColor: "rgba(158,88,64,0.45)", zIndex: 2, marginTop: "14px" }}
-              >
-                {config.coverCta || "OPEN INVITE"}
-              </span>
-            </div>
-          )}
-
-          {config.coverStyle === "deco-pass" && (
-            <div
-              className="ic-cover-deco"
-              role="button"
-              tabIndex={0}
-              onClick={handleOpenCover}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  handleOpenCover();
-                }
-              }}
-            >
-              <ArtDecoFrameSvg />
-              <div className="ic-cover-sub" style={{ zIndex: 2 }}>
-                {config.eyebrow}
-              </div>
-              <h1 className="ic-cover-title" style={{ zIndex: 2 }}>
-                {config.headline}
-              </h1>
-              <div className="ic-cover-sub" style={{ zIndex: 2 }}>
-                {config.coverSubtitle}
-              </div>
-              <button type="button" className="ic-deco-pass-btn" onClick={handleOpenCover}>
-                {config.coverCta || "REVEAL PASS"}
-              </button>
-            </div>
-          )}
-        </div>
-      )}
+      {/* 12 Tactile Cultural & Futuristic Cover Transitions */}
+      <CoverTransitions
+        config={config}
+        coverState={coverState}
+        embedded={embedded}
+        guestLabel={guestPersonalization.guestLabel}
+        bilingualFont={bilingualFont}
+        onOpen={handleOpenCover}
+      />
 
       {/* Main Content Shell */}
       <main className="ic-content-shell">
@@ -997,6 +704,11 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
             )}
             <div className="ic-arch-inner">
               <div className="ic-monogram-badge">{config.monogram || "✦"}</div>
+              {config.greetingBadge && (
+                <div className="ic-guest-pill" style={{ fontWeight: 700 }}>
+                  {config.greetingBadge}
+                </div>
+              )}
               {guestPersonalization.guestLabel && (
                 <div className="ic-guest-pill">
                   Warmly Prepared for <strong>{guestPersonalization.guestLabel}</strong>
@@ -1064,69 +776,19 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
             className="ic-card"
             aria-label="Save the Date"
           >
-            <div className="ic-section-kicker">SAVE THE DATE</div>
-            <h3 className="ic-section-title">{config.revealTitle || "Pull to Reveal"}</h3>
+            <div className="ic-section-kicker">INTERACTIVE CELEBRATION RITUAL</div>
+            <h3 className="ic-section-title">{config.revealTitle || "Unveil the Date"}</h3>
 
-            <div className="ic-tassel-stage">
-              <div className="ic-scroll-rod" aria-hidden="true" />
-              <div
-                className="ic-scroll-parchment"
-                style={{
-                  maxHeight: tasselRevealed ? "260px" : `${Math.round(28 + tasselProgress * 170)}px`,
-                  padding: tasselRevealed || tasselProgress > 0.2 ? "20px 14px" : "8px 14px",
-                }}
-              >
-                <div className="ic-section-kicker">{dateParts.weekday}</div>
-                <div className="ic-scroll-date-day">{dateParts.day}</div>
-                <div className="ic-scroll-date-month">
-                  {dateParts.month} {dateParts.year}
-                </div>
-                <div className="ic-scroll-ceremony">
-                  {config.ceremonyNote || `${dateParts.time} · ${config.venueName}`}
-                </div>
-              </div>
-
-              {config.features.tasselPull && (
-                <div>
-                  <button
-                    type="button"
-                    className="ic-tassel-handle"
-                    aria-label={tasselRevealed ? "Date revealed" : "Pull or click tassel to reveal date"}
-                    onClick={triggerTasselReveal}
-                    onPointerDown={handleTasselPointerDown}
-                    onPointerMove={handleTasselPointerMove}
-                    onPointerUp={handleTasselPointerUp}
-                  >
-                    <span className="ic-tassel-cord" />
-                    <span className="ic-tassel-knot" />
-                    <span className="ic-tassel-skirt" />
-                  </button>
-                  {!tasselRevealed && (
-                    <div className="ic-tassel-hint">
-                      {config.revealSubtitle || "Drag the silk tassel down (or tap)"}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {showBurst && (
-                <div className="ic-burst-layer" aria-hidden="true">
-                  {BURST_DOTS.map((d) => (
-                    <span
-                      key={d.id}
-                      className="ic-burst-dot"
-                      style={
-                        {
-                          background: d.bg,
-                          "--bx": d.bx,
-                          "--by": d.by,
-                        } as React.CSSProperties
-                      }
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
+            <CulturalRitualStage
+              ritualType={config.ritualType ?? "mediterranean-ribbon"}
+              ritualPrompt={config.ritualPrompt || config.revealSubtitle}
+              revealed={tasselRevealed || !config.features.tasselPull}
+              onComplete={handleRitualComplete}
+              resetKey={coverResetKey}
+              dateParts={dateParts}
+              ceremonyNote={config.ceremonyNote}
+              venueName={config.venueName}
+            />
 
             {config.features.countdown &&
               (countdown.isPast ? (

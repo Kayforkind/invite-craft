@@ -96,13 +96,13 @@ const THEME_OG_FALLBACK_PLATE: Record<ThemeId, string> = {
 
 const CSP_POLICY = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline'",
+  "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com data:",
   "img-src 'self' data: blob:",
   "media-src 'self' https://navigatorslab.com",
-  "frame-src https://maps.google.com https://www.google.com",
-  "connect-src 'self'",
+  "frame-src https://maps.google.com https://www.google.com https://challenges.cloudflare.com",
+  "connect-src 'self' https://insights.navigatorslab.com",
   "object-src 'none'",
   "base-uri 'self'",
   "frame-ancestors 'self'",
@@ -666,6 +666,86 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
     } catch {
       return jsonResponse({ ok: false, service: "invite-craft", db: "error" }, 503);
     }
+  }
+
+  // 1b. First-party InviteCraft usage telemetry beacon (complements insights.navigatorslab.com/api/telemetry)
+  if (apiPath === "/api/telemetry" && method === "POST") {
+    const allowed = await checkRateLimit(env.INVITES_DB, "telemetry", getClientIp(request), 120);
+    if (!allowed) {
+      return jsonResponse({ ok: true, skipped: "rate_limited" }, 200);
+    }
+    let body: {
+      vid?: string;
+      device?: string;
+      userEmail?: string;
+      events?: Array<{ type?: string; slug?: string; target?: string; section?: string; dwellSec?: number }>;
+    };
+    try {
+      body = (await request.json()) as typeof body;
+    } catch {
+      return jsonResponse({ error: "Malformed JSON" }, 400);
+    }
+    const events = Array.isArray(body.events) ? body.events.slice(0, 15) : [];
+    const vid = String(body.vid || "").slice(0, 48);
+    const device = body.device === "mobile" ? "mobile" : body.device === "tablet" ? "tablet" : "desktop";
+    const userEmail = String(body.userEmail || "").slice(0, 140).toLowerCase();
+    const country = request.headers.get("CF-IPCountry") || "";
+    const now = new Date().toISOString();
+
+    for (const ev of events) {
+      const evType = String(ev.type || "").slice(0, 32);
+      if (!evType) continue;
+      const evSlug = String(ev.slug || "").slice(0, 48);
+      const metaJson = JSON.stringify({
+        target: String(ev.target || "").slice(0, 120),
+        section: String(ev.section || "").slice(0, 60),
+        dwellSec: typeof ev.dwellSec === "number" ? ev.dwellSec : undefined,
+      });
+      await env.INVITES_DB.prepare(
+        `INSERT INTO invite_telemetry (id, event_type, slug, visitor_id, user_email, device, country, meta_json, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`
+      )
+        .bind(crypto.randomUUID(), evType, evSlug, vid, userEmail, device, country, metaJson, now)
+        .run()
+        .catch(() => undefined);
+    }
+    return jsonResponse({ ok: true, recorded: events.length }, 202);
+  }
+
+  // 1c. Mirror creator/viewer registrations into InviteCraft's local D1 ledger
+  if (apiPath === "/api/register" && method === "POST") {
+    const allowed = await checkRateLimit(env.INVITES_DB, "register", getClientIp(request), 20);
+    if (!allowed) {
+      return jsonResponse({ error: "Too many registration attempts. Please try again later." }, 429);
+    }
+    let body: { email?: string; name?: string; location?: string; role?: string; source?: string; vid?: string };
+    try {
+      body = (await request.json()) as typeof body;
+    } catch {
+      return jsonResponse({ error: "Malformed JSON" }, 400);
+    }
+    const email = String(body.email || "").trim().toLowerCase().slice(0, 140);
+    const name = String(body.name || "").trim().slice(0, 80);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || name.length < 2) {
+      return jsonResponse({ error: "Please enter a valid name and email address." }, 400);
+    }
+    const location = String(body.location || "").trim().slice(0, 80);
+    const role = body.role === "viewer" ? "viewer" : "creator";
+    const source = String(body.source || "invite-craft").trim().slice(0, 48);
+    const vid = String(body.vid || "").trim().slice(0, 48);
+    const country = request.headers.get("CF-IPCountry") || "";
+    const now = new Date().toISOString();
+
+    await env.INVITES_DB.prepare(
+      `INSERT INTO invite_registrations (email, name, location, role, source, visitor_id, country, created_at, updated_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)
+       ON CONFLICT(email) DO UPDATE SET name = ?2, location = ?3, role = ?4, updated_at = ?8`
+    )
+      .bind(email, name, location, role, source, vid, country, now)
+      .run()
+      .catch(() => undefined);
+
+    return jsonResponse({ ok: true, email, name, role }, 201);
   }
 
   // 2. Upload EXIF-stripped WebP photo to R2

@@ -1,4 +1,14 @@
-import type { EventItem, InviteConfig, MusicPreset, ThemeId } from "./schema";
+import type {
+  CardFormatId,
+  CoverStyle,
+  EventItem,
+  InviteConfig,
+  MotionStyleId,
+  MusicPreset,
+  RitualTypeId,
+  ThemeId,
+} from "./schema";
+import { findBilingualPreset } from "./bilingualPresets";
 import { clonePreset } from "./themes";
 
 export type ShowcaseArtCategory =
@@ -161,6 +171,415 @@ interface LuxurySeed {
   solemnMode?: boolean;
 }
 
+interface CulturalProfile {
+  coverStyle: CoverStyle;
+  cardFormat: CardFormatId;
+  ritualType: RitualTypeId;
+  motionStyle: MotionStyleId;
+  greetingBadge: string;
+  revealTitle: string;
+  ritualPrompt: string;
+  bilingualPresetId?: string;
+}
+
+const CULTURAL_PROFILE_BY_ID: Record<string, CulturalProfile> = {
+  // CHRISTIAN (6)
+  "christian-cathedral-wedding": {
+    coverStyle: "cathedral-doors",
+    cardFormat: "cathedral-arch",
+    ritualType: "cathedral-unity-candle",
+    motionStyle: "cathedral-sunbeams",
+    greetingBadge: "Holy Matrimony · Grace & Blessing",
+    revealTitle: "Kindle the Unity Candle",
+    ritualPrompt: "Tap the three sanctuary tapers to light the Unity Candle & unveil the wedding date",
+  },
+  "orthodox-crowning-wedding": {
+    coverStyle: "cathedral-doors",
+    cardFormat: "cathedral-arch",
+    ritualType: "orthodox-stefana-crowns",
+    motionStyle: "cathedral-sunbeams",
+    greetingBadge: "Kala Stefana! · Orthodox Crowning",
+    revealTitle: "Unite the Twin Stefana Crowns",
+    ritualPrompt: "Tap 3 times to honor the thrice-blessed ribbon exchange of the Orthodox Stefana crowns",
+    bilingualPresetId: "greek-orthodox",
+  },
+  "christian-baptism-christening": {
+    coverStyle: "wax-seal",
+    cardFormat: "mediterranean-frame",
+    ritualType: "cathedral-unity-candle",
+    motionStyle: "lotus-ripples",
+    greetingBadge: "Blessed Christening · Paschal Light",
+    revealTitle: "Light the Baptismal Candle",
+    ritualPrompt: "Tap to light the Paschal & family tapers welcoming a new soul in grace",
+  },
+  "first-holy-communion": {
+    coverStyle: "book",
+    cardFormat: "cathedral-arch",
+    ritualType: "cathedral-unity-candle",
+    motionStyle: "cathedral-sunbeams",
+    greetingBadge: "First Holy Communion",
+    revealTitle: "Kindle the Altar Candles",
+    ritualPrompt: "Tap each candle to illuminate the First Holy Communion Mass date",
+  },
+  "christmas-candlelight-eve": {
+    coverStyle: "cathedral-doors",
+    cardFormat: "royal-parchment",
+    ritualType: "cathedral-unity-candle",
+    motionStyle: "snow-candlelight",
+    greetingBadge: "Joy to the World · Christmas Eve",
+    revealTitle: "Light the Christmas Eve Candles",
+    ritualPrompt: "Kindle the Advent & Christ candles amid falling winter snow to reveal midnight carols",
+  },
+  "easter-sunrise-celebration": {
+    coverStyle: "botanical-fold",
+    cardFormat: "mediterranean-frame",
+    ritualType: "mediterranean-ribbon",
+    motionStyle: "eucalyptus-leaves",
+    greetingBadge: "He Is Risen · Easter Sunrise",
+    revealTitle: "Untie the Easter Cloister Ribbon",
+    ritualPrompt: "Pull the gilded linen tassel to reveal Easter Sunrise service & garden brunch",
+  },
+
+  // JUDAISM (5)
+  "jewish-chuppah-wedding": {
+    coverStyle: "torah-curtain",
+    cardFormat: "royal-parchment",
+    ritualType: "chuppah-mazel-glass",
+    motionStyle: "menorah-sparks",
+    greetingBadge: "Mazel Tov! · Siman Tov",
+    revealTitle: "Beneath the Chuppah",
+    ritualPrompt: "Tap the silk-wrapped glass to celebrate with 'Mazel Tov!' & unveil the Chuppah date",
+    bilingualPresetId: "hebrew-mazel",
+  },
+  "bar-mitzvah-gala": {
+    coverStyle: "torah-curtain",
+    cardFormat: "royal-parchment",
+    ritualType: "bar-bat-torah",
+    motionStyle: "menorah-sparks",
+    greetingBadge: "Mazel Tov · Bar Mitzvah",
+    revealTitle: "Unroll the Torah Scroll",
+    ritualPrompt: "Slide open the silver-crowned Torah scroll to unveil Shabbat morning & Kiddush",
+    bilingualPresetId: "hebrew-shabbat",
+  },
+  "bat-mitzvah-starlight": {
+    coverStyle: "deco-pass",
+    cardFormat: "art-deco-prism",
+    ritualType: "bar-bat-torah",
+    motionStyle: "menorah-sparks",
+    greetingBadge: "Mazel Tov · Bat Mitzvah",
+    revealTitle: "Unroll the Starlight Scroll",
+    ritualPrompt: "Slide open the Torah scroll to reveal the ceremony & evening ballroom gala",
+    bilingualPresetId: "hebrew-mazel",
+  },
+  "passover-grand-seder": {
+    coverStyle: "torah-curtain",
+    cardFormat: "royal-parchment",
+    ritualType: "passover-seder-plate",
+    motionStyle: "gold-dust",
+    greetingBadge: "Chag Pesach Sameach",
+    revealTitle: "Explore the Heirloom Seder Plate",
+    ritualPrompt: "Tap the symbolic Passover Seder dishes (Karpas, Charoset, Maror, Matzah) to reveal dinner",
+    bilingualPresetId: "hebrew-shabbat",
+  },
+  "hanukkah-festival-lights": {
+    coverStyle: "torah-curtain",
+    cardFormat: "art-deco-prism",
+    ritualType: "hanukkah-menorah-light",
+    motionStyle: "menorah-sparks",
+    greetingBadge: "Chag Hanukkah Sameach",
+    revealTitle: "Kindle the Hanukkiah & Spin Dreidel",
+    ritualPrompt: "Tap the Shamash or 8 branches to light the Menorah — and spin the festive dreidel!",
+    bilingualPresetId: "hebrew-shabbat",
+  },
+
+  // ISLAM (5)
+  "emerald-nikah-walima": {
+    coverStyle: "arch-slide",
+    cardFormat: "muqarnas-dome",
+    ritualType: "nikah-covenant-seal",
+    motionStyle: "ramadan-lanterns",
+    greetingBadge: "Bismillah · Nikah & Walima",
+    revealTitle: "Unseal the Blessed Covenant",
+    ritualPrompt: "Tap the Emerald Covenant Seal to shower rosewater & reveal the Nikah and Walima",
+    bilingualPresetId: "arabic-bismillah",
+  },
+  "eid-mubarak-feast": {
+    coverStyle: "crescent-lantern",
+    cardFormat: "muqarnas-dome",
+    ritualType: "eid-crescent-sighting",
+    motionStyle: "ramadan-lanterns",
+    greetingBadge: "Eid Mubarak · Hilal Sighting",
+    revealTitle: "Sight the Eid Crescent Moon",
+    ritualPrompt: "Tap the twilight clouds to sight the new Hilal crescent & unveil the Eid banquet",
+    bilingualPresetId: "arabic-eid",
+  },
+  "mehndi-qawwali-night": {
+    coverStyle: "arch-slide",
+    cardFormat: "muqarnas-dome",
+    ritualType: "nikah-covenant-seal",
+    motionStyle: "marigold-agni",
+    greetingBadge: "Dawat-e-Mehndi & Qawwali",
+    revealTitle: "Unseal the Qawwali Courtyard",
+    ritualPrompt: "Tap the Mughal medallion to unveil Mehndi & Qawwali evening timings",
+    bilingualPresetId: "urdu-nikah",
+  },
+  "ramadan-iftar-majlis": {
+    coverStyle: "crescent-lantern",
+    cardFormat: "muqarnas-dome",
+    ritualType: "ramadan-iftar-sunset",
+    motionStyle: "ramadan-lanterns",
+    greetingBadge: "Ramadan Kareem · Grand Iftar",
+    revealTitle: "Bring Sunset for Maghrib Iftar",
+    ritualPrompt: "Drag the sun below the dome horizon to light the Fanous lanterns & break the fast with dates",
+    bilingualPresetId: "arabic-ramadan",
+  },
+  "islamic-aqiqah-bismillah": {
+    coverStyle: "botanical-fold",
+    cardFormat: "muqarnas-dome",
+    ritualType: "nikah-covenant-seal",
+    motionStyle: "rose-petals",
+    greetingBadge: "MashaAllah · Aqiqah Blessing",
+    revealTitle: "Unveil the Naming Blessing",
+    ritualPrompt: "Tap the Jasmine seal to reveal the Aqiqah Dua & family luncheon",
+    bilingualPresetId: "arabic-bismillah",
+  },
+
+  // HINDU & DHARMIC (5)
+  "royal-jaipur-wedding": {
+    coverStyle: "mandap-toran",
+    cardFormat: "temple-mandap",
+    ritualType: "hindu-diya-agni",
+    motionStyle: "marigold-agni",
+    greetingBadge: "Shubh Vivah · Royal Jaipur",
+    revealTitle: "Kindle the Sacred Brass Diyas",
+    ritualPrompt: "Tap all 5 brass Diyas around the sacred fire to unveil the Muhurtham & Saat Phere",
+    bilingualPresetId: "hindi-vivah",
+  },
+  "udaipur-sangeet-weekend": {
+    coverStyle: "curtain-stage",
+    cardFormat: "temple-mandap",
+    ritualType: "fiesta-owambe-spark",
+    motionStyle: "marigold-agni",
+    greetingBadge: "Royal Sangeet & Mehendi",
+    revealTitle: "Launch the Sangeet Gala",
+    ritualPrompt: "Tap 3 times to build the dhol rhythm & unveil the Udaipur palace celebration",
+    bilingualPresetId: "hindi-vivah",
+  },
+  "south-indian-muhurtham": {
+    coverStyle: "mandap-toran",
+    cardFormat: "temple-mandap",
+    ritualType: "hindu-diya-agni",
+    motionStyle: "marigold-agni",
+    greetingBadge: "Shubha Muhurtham · Temple Mandap",
+    revealTitle: "Light the Kuthuvilakku Brass Lamps",
+    ritualPrompt: "Tap the 5 temple oil lamps to reveal the auspicious sunrise Muhurtham",
+    bilingualPresetId: "hindi-vivah",
+  },
+  "diwali-lakshmi-puja": {
+    coverStyle: "mandap-toran",
+    cardFormat: "temple-mandap",
+    ritualType: "hindu-diya-agni",
+    motionStyle: "marigold-agni",
+    greetingBadge: "Shubh Deepavali · Festival of Lights",
+    revealTitle: "Illuminate the Diwali Diyas",
+    ritualPrompt: "Light all 5 rangoli Diyas to welcome prosperity & unveil the Lakshmi Puja feast",
+    bilingualPresetId: "hindi-vivah",
+  },
+  "sikh-anand-karaj": {
+    coverStyle: "mandap-toran",
+    cardFormat: "temple-mandap",
+    ritualType: "sikh-anand-laavan",
+    motionStyle: "gold-dust",
+    greetingBadge: "Sat Sri Akal · Anand Karaj",
+    revealTitle: "Step Through the 4 Sacred Laavan",
+    ritualPrompt: "Tap each of the 4 Laavan hymns to unveil the Gurdwara Anand Karaj & Langar",
+    bilingualPresetId: "punjabi-anand",
+  },
+
+  // WORLD FAITHS (5)
+  "buddhist-vesak-blessing": {
+    coverStyle: "shoji-screen",
+    cardFormat: "zen-shoji",
+    ritualType: "buddhist-jain-lotus",
+    motionStyle: "lotus-ripples",
+    greetingBadge: "Metta · Kyoto Lotus Blessing",
+    revealTitle: "Unfold the Sacred Lotus",
+    ritualPrompt: "Tap gently 3 times to bloom the lotus petals & reveal the temple blessing",
+  },
+  "shinto-shrine-wedding": {
+    coverStyle: "shoji-screen",
+    cardFormat: "zen-shoji",
+    ritualType: "east-asian-tea-pour",
+    motionStyle: "sakura-drift",
+    greetingBadge: "Shinzen Kekkon · San-san-kudo",
+    revealTitle: "Pour the San-san-kudo Sake Cups",
+    ritualPrompt: "Hold or tap to pour the ceremonial unity cups beneath blooming sakura",
+  },
+  "persian-sofreh-aghd": {
+    coverStyle: "arch-slide",
+    cardFormat: "muqarnas-dome",
+    ritualType: "persian-sofreh-sugar",
+    motionStyle: "rose-petals",
+    greetingBadge: "Mobarak Bad! · Sofreh Aghd",
+    revealTitle: "Shower Sweetness (Kaleh Ghand)",
+    ritualPrompt: "Tap to rub the twin sugar cones over the Sofreh canopy & unveil the Aghd date",
+    bilingualPresetId: "persian-sofreh",
+  },
+  "jain-sacred-blessing": {
+    coverStyle: "wax-seal",
+    cardFormat: "mediterranean-frame",
+    ritualType: "buddhist-jain-lotus",
+    motionStyle: "lotus-ripples",
+    greetingBadge: "Jai Jinendra · Ahimsa & Peace",
+    revealTitle: "Bloom the Makrana Marble Lotus",
+    ritualPrompt: "Tap 3 times to unfold the serene lotus of the Three Jewels & reveal the ceremony",
+  },
+  "zoroastrian-parsi-lagna": {
+    coverStyle: "botanical-fold",
+    cardFormat: "royal-parchment",
+    ritualType: "buddhist-jain-lotus",
+    motionStyle: "gold-dust",
+    greetingBadge: "Humata · Hukhta · Hvarshta",
+    revealTitle: "Honor Good Thoughts, Words & Deeds",
+    ritualPrompt: "Tap 3 times symbolizing the sacred Kusti knots to reveal the Parsi celebration",
+  },
+
+  // GLOBAL WEDDINGS (6)
+  "lake-como-villa-wedding": {
+    coverStyle: "wax-seal",
+    cardFormat: "mediterranean-frame",
+    ritualType: "mediterranean-ribbon",
+    motionStyle: "rose-petals",
+    greetingBadge: "Benvenuti a Lago di Como",
+    revealTitle: "Untie the Italian Silk Ribbon",
+    ritualPrompt: "Pull the sculpted tassel to reveal our Lake Como villa weekend",
+  },
+  "chinese-tea-ceremony-wedding": {
+    coverStyle: "shoji-screen",
+    cardFormat: "zen-shoji",
+    ritualType: "east-asian-tea-pour",
+    motionStyle: "gold-dust",
+    greetingBadge: "囍 · Imperial Tea Ceremony",
+    revealTitle: "Pour the Red-Date Lotus Tea",
+    ritualPrompt: "Hold or tap to pour steaming ceremonial tea honoring both families",
+    bilingualPresetId: "chinese-xi",
+  },
+  "korean-paebaek-wedding": {
+    coverStyle: "shoji-screen",
+    cardFormat: "zen-shoji",
+    ritualType: "east-asian-tea-pour",
+    motionStyle: "sakura-drift",
+    greetingBadge: "결혼을 축하합니다 · Hanok Paebaek",
+    revealTitle: "Share the Paebaek Courtyard Cup",
+    ritualPrompt: "Hold or tap to fill the Bukchon Hanok ceremonial cups & unveil the celebration",
+    bilingualPresetId: "korean-hanok",
+  },
+  "santorini-caldera-wedding": {
+    coverStyle: "wax-seal",
+    cardFormat: "mediterranean-frame",
+    ritualType: "mediterranean-ribbon",
+    motionStyle: "eucalyptus-leaves",
+    greetingBadge: "Kalos Orisate · Santorini Sunset",
+    revealTitle: "Unfurl the Aegean Linen Scroll",
+    ritualPrompt: "Pull the silk ribbon to reveal cliffside vows over the caldera",
+  },
+  "nigerian-royal-owambe": {
+    coverStyle: "curtain-stage",
+    cardFormat: "royal-parchment",
+    ritualType: "fiesta-owambe-spark",
+    motionStyle: "fiesta-confetti",
+    greetingBadge: "Eku Odun · Royal Owambe!",
+    revealTitle: "Ignite the Royal Owambe",
+    ritualPrompt: "Tap 3 times to build the talking-drum celebration & unveil Aso Ebi details",
+  },
+  "french-chateau-wedding": {
+    coverStyle: "book",
+    cardFormat: "mediterranean-frame",
+    ritualType: "mediterranean-ribbon",
+    motionStyle: "rose-petals",
+    greetingBadge: "Bienvenue au Château",
+    revealTitle: "Unseal the Orangerie Folio",
+    ritualPrompt: "Pull the gilded silk tassel to reveal the Loire Valley château banquet",
+  },
+
+  // MILESTONES & GALAS (5)
+  "quinceanera-hacienda-gala": {
+    coverStyle: "curtain-stage",
+    cardFormat: "royal-parchment",
+    ritualType: "fiesta-owambe-spark",
+    motionStyle: "fiesta-confetti",
+    greetingBadge: "¡Mis XV Años · Fiesta Real!",
+    revealTitle: "Launch the Quinceañera Waltz",
+    ritualPrompt: "Tap 3 times to shower bougainvillea & unveil the Thanksgiving Mass and Hacienda Gala",
+    bilingualPresetId: "spanish-fiesta",
+  },
+  "manhattan-30th-gala": {
+    coverStyle: "holo-prism",
+    cardFormat: "kinetic-glass",
+    ritualType: "future-hologram-pulse",
+    motionStyle: "holo-aurora",
+    greetingBadge: "VIP Spatial Pass · NYC Skyline",
+    revealTitle: "Scan Holographic Penthouse Pass",
+    ritualPrompt: "Hold or tap the futuristic prism scanner to decrypt the Manhattan rooftop gala",
+  },
+  "tuscan-silver-anniversary": {
+    coverStyle: "book",
+    cardFormat: "mediterranean-frame",
+    ritualType: "mediterranean-ribbon",
+    motionStyle: "eucalyptus-leaves",
+    greetingBadge: "25 Years · Tuscan Vineyard",
+    revealTitle: "Unfurl the Silver Jubilee Scroll",
+    ritualPrompt: "Pull the heirloom ribbon to unveil our sunset vineyard banquet",
+  },
+  "golden-estate-jubilee": {
+    coverStyle: "curtain-stage",
+    cardFormat: "royal-parchment",
+    ritualType: "fiesta-owambe-spark",
+    motionStyle: "gold-dust",
+    greetingBadge: "50th Golden Estate Jubilee",
+    revealTitle: "Toast Five Golden Decades",
+    ritualPrompt: "Tap 3 times to launch golden champagne sparkles & reveal the conservatory dinner",
+  },
+  "conservatory-baby-shower": {
+    coverStyle: "botanical-fold",
+    cardFormat: "mediterranean-frame",
+    ritualType: "buddhist-jain-lotus",
+    motionStyle: "eucalyptus-leaves",
+    greetingBadge: "Welcoming Baby · Peony Tea",
+    revealTitle: "Bloom the Conservatory Peony",
+    ritualPrompt: "Tap 3 times to open the garden blossom & reveal the afternoon tea date",
+  },
+
+  // ARTS, HONORS & TRIBUTES (3)
+  "graduation-honors-dinner": {
+    coverStyle: "deco-pass",
+    cardFormat: "art-deco-prism",
+    ritualType: "future-hologram-pulse",
+    motionStyle: "gold-dust",
+    greetingBadge: "Honors Commencement · Class of 2027",
+    revealTitle: "Unlock Commencement Pass",
+    ritualPrompt: "Hold or tap the gilded crest scanner to reveal commencement & museum dinner",
+  },
+  "charity-summit-gala": {
+    coverStyle: "holo-prism",
+    cardFormat: "kinetic-glass",
+    ritualType: "future-hologram-pulse",
+    motionStyle: "holo-aurora",
+    greetingBadge: "2030 Patron Hologram Pass",
+    revealTitle: "Authenticate Patron Exhibition Pass",
+    ritualPrompt: "Hold or tap the holographic glass ring to unlock private gallery & auction access",
+  },
+  "celebration-of-life-memorial": {
+    coverStyle: "wax-seal",
+    cardFormat: "mediterranean-frame",
+    ritualType: "cathedral-unity-candle",
+    motionStyle: "lotus-ripples",
+    greetingBadge: "In Loving Memory · Peace & Light",
+    revealTitle: "Light a Candle of Remembrance",
+    ritualPrompt: "Tap gently to kindle tribute candles in loving remembrance",
+  },
+};
+
 function buildLuxuryExample(seed: LuxurySeed): ShowcaseExample {
   return {
     id: seed.id,
@@ -174,10 +593,30 @@ function buildLuxuryExample(seed: LuxurySeed): ShowcaseExample {
     buildConfig: () => {
       const base = clonePreset(seed.themeId);
       const thirdImg = seed.tertiaryImage ?? seed.previewImage;
+      const profile = CULTURAL_PROFILE_BY_ID[seed.id];
+      const bilingualPreset = profile?.bilingualPresetId
+        ? findBilingualPreset(profile.bilingualPresetId)
+        : undefined;
       return {
         ...base,
         occasion: seed.occasion,
         themeId: seed.themeId,
+        coverStyle: profile?.coverStyle ?? base.coverStyle,
+        cardFormat: profile?.cardFormat ?? base.cardFormat,
+        ritualType: profile?.ritualType ?? base.ritualType,
+        motionStyle: profile?.motionStyle ?? base.motionStyle,
+        greetingBadge: profile?.greetingBadge ?? "",
+        revealTitle: profile?.revealTitle ?? base.revealTitle,
+        ritualPrompt: profile?.ritualPrompt ?? "",
+        bilingual: bilingualPreset
+          ? {
+              enabled: true,
+              presetId: bilingualPreset.id,
+              dir: bilingualPreset.dir,
+              secondaryHeader: bilingualPreset.header,
+              secondarySubtitle: bilingualPreset.subtitle,
+            }
+          : base.bilingual,
         musicPreset: seed.musicPreset,
         monogram: seed.monogram,
         eyebrow: seed.eyebrow,
