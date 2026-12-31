@@ -1,0 +1,315 @@
+import { z } from "zod";
+
+export const THEME_IDS = [
+  "crimson-folio",
+  "ivory-wax",
+  "emerald-arch",
+  "botanical-garden",
+  "midnight-deco",
+] as const;
+
+export type ThemeId = (typeof THEME_IDS)[number];
+
+export const COVER_STYLES = [
+  "book",
+  "wax-seal",
+  "arch-slide",
+  "botanical-fold",
+  "deco-pass",
+] as const;
+
+export type CoverStyle = (typeof COVER_STYLES)[number];
+
+export const REVEAL_STYLES = [
+  "tassel-scroll",
+  "foil-reveal",
+  "ribbon-card",
+] as const;
+
+export type RevealStyle = (typeof REVEAL_STYLES)[number];
+
+export const LAYOUT_TARGETS = ["auto", "mobile", "desktop"] as const;
+export type LayoutTarget = (typeof LAYOUT_TARGETS)[number];
+
+export const PARTICLE_STYLES = [
+  "petals",
+  "gold-dust",
+  "leaves",
+  "confetti",
+  "none",
+] as const;
+export type ParticleStyle = (typeof PARTICLE_STYLES)[number];
+
+export const MUSIC_PRESETS = [
+  "royal-harp",
+  "sitar-glow",
+  "piano-box",
+  "gala-chimes",
+  "none",
+] as const;
+export type MusicPreset = (typeof MUSIC_PRESETS)[number];
+
+export const EVENT_ICONS = [
+  "sun",
+  "leaf",
+  "music",
+  "rings",
+  "sparkles",
+  "champagne",
+  "lantern",
+  "cake",
+  "baby",
+  "crown",
+] as const;
+export type EventIcon = (typeof EVENT_ICONS)[number];
+
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+export function isSafeHttpUrl(raw: string): boolean {
+  if (!raw) return true;
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+export function isSafeImageUrl(raw: string): boolean {
+  if (!raw) return true;
+  if (raw.startsWith("/api/media/") || raw.startsWith("/invite/api/media/")) {
+    return /^\/(?:invite\/)?api\/media\/[a-zA-Z0-9._/-]+$/.test(raw);
+  }
+  if (raw.startsWith("data:image/")) {
+    return (
+      /^data:image\/(webp|jpeg|jpg|png);base64,[A-Za-z0-9+/=]+$/.test(raw) &&
+      raw.length <= 420_000
+    );
+  }
+  return isSafeHttpUrl(raw);
+}
+
+const safeHttpUrlSchema = z
+  .string()
+  .max(600)
+  .refine(isSafeHttpUrl, "Only http:// or https:// URLs are allowed");
+
+const safeImageUrlSchema = z
+  .string()
+  .max(420_000)
+  .refine(isSafeImageUrl, "Only HTTPS URLs, hosted WebP media paths, or compact WebP/JPEG/PNG data URIs are allowed");
+
+export const eventItemSchema = z.object({
+  id: z.string().min(1).max(40),
+  title: z.string().min(1).max(60),
+  dateLabel: z.string().min(1).max(60),
+  timeLabel: z.string().max(40).default(""),
+  venue: z.string().max(100).default(""),
+  dressCode: z.string().max(70).default(""),
+  dressColor: z.string().regex(HEX_COLOR_RE).default("#EAB308"),
+  cardBg: z.string().regex(HEX_COLOR_RE).default("#FEF3C7"),
+  cardInk: z.string().regex(HEX_COLOR_RE).default("#422006"),
+  icon: z.enum(EVENT_ICONS).default("sparkles"),
+});
+
+export type EventItem = z.infer<typeof eventItemSchema>;
+
+export const storyPhotoSchema = z.object({
+  id: z.string().min(1).max(40),
+  caption: z.string().max(80).default(""),
+  subtitle: z.string().max(80).default(""),
+  imageUrl: safeImageUrlSchema.default(""),
+});
+
+export type StoryPhoto = z.infer<typeof storyPhotoSchema>;
+
+export const DEFAULT_FEATURES = {
+  coverReveal: true,
+  tasselPull: true,
+  countdown: true,
+  addToCalendar: true,
+  eventsDeck: true,
+  photoStory: true,
+  highlightCard: true,
+  venueMap: true,
+  rsvpForm: true,
+  ambientMusic: true,
+  particles: true,
+  showBrandingFooter: true,
+} as const;
+
+export const inviteFeaturesSchema = z.object({
+  coverReveal: z.boolean().default(true),
+  tasselPull: z.boolean().default(true),
+  countdown: z.boolean().default(true),
+  addToCalendar: z.boolean().default(true),
+  eventsDeck: z.boolean().default(true),
+  photoStory: z.boolean().default(true),
+  highlightCard: z.boolean().default(true),
+  venueMap: z.boolean().default(true),
+  rsvpForm: z.boolean().default(true),
+  ambientMusic: z.boolean().default(true),
+  particles: z.boolean().default(true),
+  showBrandingFooter: z.boolean().default(true),
+});
+
+export type InviteFeatures = z.infer<typeof inviteFeaturesSchema>;
+
+export const customPaletteSchema = z.object({
+  primary: z.string().regex(HEX_COLOR_RE).optional(),
+  accent: z.string().regex(HEX_COLOR_RE).optional(),
+  surface: z.string().regex(HEX_COLOR_RE).optional(),
+  ink: z.string().regex(HEX_COLOR_RE).optional(),
+});
+
+export type CustomPalette = z.infer<typeof customPaletteSchema>;
+
+export const inviteConfigSchema = z.object({
+  version: z.literal(1).default(1),
+  occasion: z.string().min(1).max(40).default("Wedding"),
+  themeId: z.enum(THEME_IDS).default("crimson-folio"),
+  coverStyle: z.enum(COVER_STYLES).default("book"),
+  revealStyle: z.enum(REVEAL_STYLES).default("tassel-scroll"),
+  layoutTarget: z.enum(LAYOUT_TARGETS).default("auto"),
+  particleStyle: z.enum(PARTICLE_STYLES).default("petals"),
+  musicPreset: z.enum(MUSIC_PRESETS).default("royal-harp"),
+  customPalette: customPaletteSchema.default({}),
+
+  // Cover & Hero copy
+  monogram: z.string().max(10).default("A & A"),
+  eyebrow: z.string().max(80).default("TOGETHER WITH THEIR FAMILIES"),
+  headline: z.string().min(1).max(80),
+  partnerOne: z.string().max(50).default(""),
+  partnerOneParents: z.string().max(110).default(""),
+  partnerTwo: z.string().max(50).default(""),
+  partnerTwoParents: z.string().max(110).default(""),
+  coverSubtitle: z.string().max(80).default("A WEDDING INVITATION"),
+  coverCta: z.string().max(40).default("TAP TO OPEN"),
+  invitationLine: z.string().max(220).default("request the pleasure of your company as we celebrate"),
+  heroPhotoUrl: safeImageUrlSchema.default(""),
+
+  // Primary Date & Reveal
+  eventDateIso: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "Use YYYY-MM-DDTHH:MM format"),
+  eventDurationHours: z.number().int().min(1).max(72).default(4),
+  revealTitle: z.string().max(60).default("Pull to Reveal"),
+  revealSubtitle: z.string().max(100).default("Drag the silk tassel down"),
+  ceremonyNote: z.string().max(120).default(""),
+
+  // Venue & Map
+  venueName: z.string().min(1).max(100),
+  venueAddress: z.string().max(220).default(""),
+  mapsUrl: safeHttpUrlSchema.default(""),
+
+  // Multi-event schedule
+  eventsHeading: z.string().max(60).default("Wedding Festivities"),
+  events: z.array(eventItemSchema).max(10).default([]),
+
+  // Story Photo Gallery
+  storyHeading: z.string().max(60).default("Our Story"),
+  storyPhotos: z.array(storyPhotoSchema).max(6).default([]),
+
+  // Highlight Callout (e.g., Grand Reception / Afterparty)
+  highlightEyebrow: z.string().max(60).default("YOU ARE INVITED TO THE"),
+  highlightTitle: z.string().max(70).default("Grand Reception"),
+  highlightDate: z.string().max(80).default(""),
+  highlightDetails: z.string().max(140).default(""),
+  highlightDressCode: z.string().max(80).default(""),
+
+  // RSVP configuration
+  rsvpHeading: z.string().max(60).default("Kindly Respond"),
+  rsvpPrompt: z.string().max(140).default("Will you be celebrating with us?"),
+  rsvpDeadline: z.string().max(60).default(""),
+  rsvpEmailFallback: z.string().max(120).default(""),
+
+  features: inviteFeaturesSchema.default(() => ({ ...DEFAULT_FEATURES })),
+});
+
+export type InviteConfig = z.infer<typeof inviteConfigSchema>;
+
+export const rsvpSubmissionSchema = z.object({
+  guestName: z.string().trim().min(1, "Please enter your name").max(80),
+  status: z.enum(["accept", "decline"]),
+  guestCount: z.number().int().min(1).max(12).default(1),
+  attendingEvents: z.array(z.string().max(60)).max(10).default([]),
+  note: z.string().trim().max(280).default(""),
+  website: z.string().max(100).optional(), // Honeypot field (must be empty)
+});
+
+export type RsvpSubmission = z.infer<typeof rsvpSubmissionSchema>;
+
+export interface RsvpRecord {
+  id: string;
+  slug: string;
+  guestName: string;
+  status: "accept" | "decline";
+  guestCount: number;
+  attendingEvents: string[];
+  note: string;
+  createdAt: string;
+}
+
+export const publishInviteSchema = z.object({
+  slug: z.string().max(48).optional(),
+  config: inviteConfigSchema,
+});
+
+export interface PublishedInviteMeta {
+  slug: string;
+  shareUrl: string;
+  manageToken: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const RESERVED_SLUGS = new Set([
+  "api",
+  "admin",
+  "studio",
+  "create",
+  "new",
+  "edit",
+  "manage",
+  "health",
+  "assets",
+  "static",
+  "media",
+  "rsvp",
+  "rsvps",
+  "invite",
+  "invites",
+  "login",
+  "auth",
+]);
+
+export function sanitizeSlug(input: string): string {
+  const cleaned = input
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+
+  if (cleaned.length < 3 || RESERVED_SLUGS.has(cleaned)) {
+    return "";
+  }
+  return cleaned;
+}
+
+export function escapeHtml(input: string): string {
+  return input
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+export function escapeJsonForHtmlScript(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}

@@ -1,0 +1,1128 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import QRCode from "qrcode";
+import {
+  CalendarPlus,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  ExternalLink,
+  MapPin,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
+import type { InviteConfig, RsvpSubmission } from "../../shared/schema";
+import { THEMES } from "../../shared/themes";
+import {
+  buildGoogleCalendarUrl,
+  buildIcsContent,
+  buildMapsDirectionsUrl,
+  formatReadableDateParts,
+  parseLocalIsoDate,
+} from "../../shared/calendar";
+import { AmbientChimePlayer } from "./audioEngine";
+import {
+  ArtDecoFrameSvg,
+  BotanicalCornerSvg,
+  DefaultStoryBackdrop,
+  EventIconGlyph,
+  FiligreeCorner,
+  IslamicArchSvg,
+  LaurelCrest,
+  RouteMapIllustration,
+} from "./InviteArt";
+import "../styles/invite.css";
+
+export interface InviteRendererProps {
+  config: InviteConfig;
+  embedded?: boolean;
+  forcedLayout?: "mobile" | "desktop";
+  shareUrl?: string;
+  coverResetKey?: number;
+  onSubmitRsvp?: (payload: RsvpSubmission) => Promise<{ ok: boolean; message: string }>;
+}
+
+const PARTICLE_SEEDS = Array.from({ length: 14 }, (_, idx) => ({
+  id: idx,
+  left: `${(idx * 7.3 + 4) % 94}%`,
+  delay: `${(idx * 0.9) % 7}s`,
+  dur: `${9 + (idx % 5) * 1.8}s`,
+  drift: `${idx % 2 === 0 ? 28 : -28}px`,
+}));
+
+const BURST_DOTS = Array.from({ length: 18 }, (_, i) => {
+  const angle = (i / 18) * Math.PI * 2;
+  const radius = 58 + (i % 3) * 32;
+  const colors = ["#E11D48", "#D9B061", "#F59E0B", "#EC4899", "#10B981", "#FDE68A"];
+  return {
+    id: i,
+    bx: `${Math.round(Math.cos(angle) * radius)}px`,
+    by: `${Math.round(Math.sin(angle) * radius - 22)}px`,
+    bg: colors[i % colors.length] ?? "#D9B061",
+  };
+});
+
+export const InviteRenderer: React.FC<InviteRendererProps> = ({
+  config,
+  embedded = false,
+  forcedLayout,
+  shareUrl,
+  coverResetKey = 0,
+  onSubmitRsvp,
+}) => {
+  const theme = THEMES[config.themeId];
+  const [viewportWidth, setViewportWidth] = useState<number>(() =>
+    typeof window !== "undefined" ? window.innerWidth : 1024
+  );
+
+  // Cover reveal state
+  const [coverState, setCoverState] = useState<"closed" | "opening" | "open">(() =>
+    config.features.coverReveal ? "closed" : "open"
+  );
+  const [slidePct, setSlidePct] = useState(0);
+  const slideTrackRef = useRef<HTMLDivElement | null>(null);
+  const isSlidingRef = useRef(false);
+
+  // Tassel pull-to-reveal state
+  const [tasselProgress, setTasselProgress] = useState(() => (config.features.tasselPull ? 0 : 1));
+  const [tasselRevealed, setTasselRevealed] = useState(() => !config.features.tasselPull);
+  const [showBurst, setShowBurst] = useState(false);
+  const tasselStartY = useRef<number | null>(null);
+
+  // Festivities 3D deck
+  const [activeEventIdx, setActiveEventIdx] = useState(0);
+  const deckDragStartX = useRef<number | null>(null);
+
+  // Countdown tick
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // Address copy & calendar toast
+  const [copiedAddr, setCopiedAddr] = useState(false);
+  const [calSaved, setCalSaved] = useState(false);
+
+  // Audio player
+  const audioRef = useRef<AmbientChimePlayer | null>(null);
+  const [audioPlaying, setAudioPlaying] = useState(false);
+
+  // Desktop companion QR SVG
+  const [qrSvg, setQrSvg] = useState("");
+
+  // RSVP form state
+  const [rsvpStatus, setRsvpStatus] = useState<"accept" | "decline">("accept");
+  const [guestName, setGuestName] = useState("");
+  const [guestCount, setGuestCount] = useState(2);
+  const [selectedEvents, setSelectedEvents] = useState<string[]>(() =>
+    config.events.map((e) => e.title)
+  );
+  const [rsvpNote, setRsvpNote] = useState("");
+  const [honeypot, setHoneypot] = useState("");
+  const [rsvpBusy, setRsvpBusy] = useState(false);
+  const [rsvpResult, setRsvpResult] = useState<{ ok: boolean; message: string } | null>(null);
+
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  // Reset cover when toggled or replayed
+  useEffect(() => {
+    setCoverState(config.features.coverReveal ? "closed" : "open");
+    setSlidePct(0);
+  }, [config.features.coverReveal, config.coverStyle, coverResetKey]);
+
+  // Reset tassel if toggled
+  useEffect(() => {
+    if (!config.features.tasselPull) {
+      setTasselProgress(1);
+      setTasselRevealed(true);
+    } else if (coverResetKey > 0) {
+      setTasselProgress(0);
+      setTasselRevealed(false);
+    }
+  }, [config.features.tasselPull, coverResetKey]);
+
+  // Keep event deck index valid when events change
+  useEffect(() => {
+    if (activeEventIdx >= config.events.length) {
+      setActiveEventIdx(0);
+    }
+    setSelectedEvents(config.events.map((e) => e.title));
+  }, [config.events, activeEventIdx]);
+
+  // Countdown timer
+  useEffect(() => {
+    if (!config.features.countdown) return;
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [config.features.countdown]);
+
+  // Audio player lifecycle
+  useEffect(() => {
+    const player = new AmbientChimePlayer();
+    audioRef.current = player;
+    return () => {
+      player.dispose();
+      audioRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    audioRef.current?.setPreset(config.musicPreset);
+    if (!config.features.ambientMusic || config.musicPreset === "none") {
+      audioRef.current?.stop();
+      setAudioPlaying(false);
+    }
+  }, [config.musicPreset, config.features.ambientMusic]);
+
+  // Desktop companion QR code
+  useEffect(() => {
+    const targetUrl =
+      shareUrl || (typeof window !== "undefined" ? window.location.href : "https://navigatorslab.com/invite/");
+    let cancelled = false;
+    void QRCode.toString(targetUrl, {
+      type: "svg",
+      margin: 1,
+      width: 96,
+      color: { dark: "#111827", light: "#FFFFFF" },
+    })
+      .then((svg) => {
+        if (!cancelled) setQrSvg(svg);
+      })
+      .catch(() => {
+        if (!cancelled) setQrSvg("");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [shareUrl]);
+
+  // Responsive layout determination:
+  // Always collapses to cell-phone friendly single-column when viewport < 900px,
+  // while honoring creator's mobile/desktop/auto layout preference on wider screens!
+  const isDesktopWide = useMemo(() => {
+    if (forcedLayout === "mobile") return false;
+    if (forcedLayout === "desktop") return true;
+    if (config.layoutTarget === "mobile") return false;
+    if (config.layoutTarget === "desktop") return viewportWidth >= 780;
+    return viewportWidth >= 900;
+  }, [forcedLayout, config.layoutTarget, viewportWidth]);
+
+  const dateParts = useMemo(
+    () => formatReadableDateParts(config.eventDateIso),
+    [config.eventDateIso]
+  );
+
+  const countdown = useMemo(() => {
+    const target = parseLocalIsoDate(config.eventDateIso).getTime();
+    const diff = Math.max(0, target - nowMs);
+    const days = Math.floor(diff / 86_400_000);
+    const hours = Math.floor((diff % 86_400_000) / 3_600_000);
+    const mins = Math.floor((diff % 3_600_000) / 60_000);
+    const secs = Math.floor((diff % 60_000) / 1000);
+    return { days, hours, mins, secs };
+  }, [config.eventDateIso, nowMs]);
+
+  const cssVars = useMemo(() => {
+    const p = theme.palette;
+    const custom = config.customPalette;
+    return {
+      "--ic-cover-bg": custom.primary ?? p.coverBg,
+      "--ic-cover-bg-alt": p.coverBgAlt,
+      "--ic-cover-ink": p.coverInk,
+      "--ic-primary": custom.primary ?? p.primary,
+      "--ic-accent": custom.accent ?? p.accent,
+      "--ic-accent-soft": p.accentSoft,
+      "--ic-surface": custom.surface ?? p.surface,
+      "--ic-card": p.surfaceCard,
+      "--ic-ink": custom.ink ?? p.ink,
+      "--ic-ink-muted": p.inkMuted,
+      "--ic-border": p.border,
+      "--ic-font-display": theme.fontDisplay,
+      "--ic-font-body": theme.fontBody,
+    } as React.CSSProperties;
+  }, [theme, config.customPalette]);
+
+  const handleOpenCover = () => {
+    if (coverState !== "closed") return;
+    setCoverState("opening");
+    if (config.features.ambientMusic && config.musicPreset !== "none" && !embedded) {
+      const started = audioRef.current?.start(config.musicPreset) ?? false;
+      setAudioPlaying(started);
+    }
+    window.setTimeout(() => {
+      setCoverState("open");
+    }, 680);
+  };
+
+  const handleSlidePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    isSlidingRef.current = true;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    updateSlideFromClientX(e.clientX);
+  };
+
+  const handleSlidePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isSlidingRef.current) return;
+    updateSlideFromClientX(e.clientX);
+  };
+
+  const handleSlidePointerUp = () => {
+    isSlidingRef.current = false;
+    if (slidePct >= 0.72) {
+      setSlidePct(1);
+      handleOpenCover();
+    } else {
+      setSlidePct(0);
+    }
+  };
+
+  const updateSlideFromClientX = (clientX: number) => {
+    const track = slideTrackRef.current;
+    if (!track) return;
+    const rect = track.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left - 22) / (rect.width - 46)));
+    setSlidePct(ratio);
+    if (ratio >= 0.88) {
+      isSlidingRef.current = false;
+      handleOpenCover();
+    }
+  };
+
+  const triggerTasselReveal = () => {
+    setTasselProgress(1);
+    if (!tasselRevealed) {
+      setTasselRevealed(true);
+      setShowBurst(true);
+      window.setTimeout(() => setShowBurst(false), 1300);
+    }
+  };
+
+  const handleTasselPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (tasselRevealed) return;
+    tasselStartY.current = e.clientY;
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleTasselPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (tasselStartY.current === null || tasselRevealed) return;
+    const dy = Math.max(0, e.clientY - tasselStartY.current);
+    const pct = Math.min(1, dy / 95);
+    setTasselProgress(pct);
+    if (pct >= 0.72) {
+      tasselStartY.current = null;
+      triggerTasselReveal();
+    }
+  };
+
+  const handleTasselPointerUp = () => {
+    if (tasselStartY.current === null) return;
+    tasselStartY.current = null;
+    if (tasselProgress >= 0.45) {
+      triggerTasselReveal();
+    } else {
+      setTasselProgress(0);
+    }
+  };
+
+  const handleDownloadIcs = () => {
+    const ics = buildIcsContent(config);
+    const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${config.headline.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "invitation"}.ics`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    setCalSaved(true);
+    window.setTimeout(() => setCalSaved(false), 2600);
+  };
+
+  const handleCopyAddress = async () => {
+    const text = [config.venueName, config.venueAddress].filter(Boolean).join(", ");
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedAddr(true);
+      window.setTimeout(() => setCopiedAddr(false), 2200);
+    } catch {
+      setCopiedAddr(false);
+    }
+  };
+
+  const handleDeckPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    deckDragStartX.current = e.clientX;
+  };
+
+  const handleDeckPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (deckDragStartX.current === null || config.events.length <= 1) return;
+    const dx = e.clientX - deckDragStartX.current;
+    deckDragStartX.current = null;
+    if (Math.abs(dx) > 36) {
+      setActiveEventIdx((prev) =>
+        dx < 0
+          ? (prev + 1) % config.events.length
+          : (prev - 1 + config.events.length) % config.events.length
+      );
+    }
+  };
+
+  const handleToggleAudio = () => {
+    if (!audioRef.current) return;
+    const nowPlaying = audioRef.current.toggle(config.musicPreset);
+    setAudioPlaying(nowPlaying);
+  };
+
+  const handleToggleEventChoice = (title: string) => {
+    setSelectedEvents((prev) =>
+      prev.includes(title) ? prev.filter((item) => item !== title) : [...prev, title]
+    );
+  };
+
+  const handleRsvpSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!guestName.trim()) {
+      setRsvpResult({ ok: false, message: "Please enter your name before responding." });
+      return;
+    }
+    setRsvpBusy(true);
+    setRsvpResult(null);
+    const payload: RsvpSubmission = {
+      guestName: guestName.trim(),
+      status: rsvpStatus,
+      guestCount: rsvpStatus === "accept" ? guestCount : 1,
+      attendingEvents: rsvpStatus === "accept" ? selectedEvents : [],
+      note: rsvpNote.trim(),
+      website: honeypot,
+    };
+
+    try {
+      if (onSubmitRsvp) {
+        const res = await onSubmitRsvp(payload);
+        setRsvpResult(res);
+      } else {
+        setRsvpResult({
+          ok: true,
+          message:
+            rsvpStatus === "accept"
+              ? `Thank you, ${payload.guestName}! Your RSVP for ${payload.guestCount} guest(s) is previewed cleanly.`
+              : `Thank you for letting us know, ${payload.guestName}. You'll be missed!`,
+        });
+      }
+    } catch {
+      setRsvpResult({ ok: false, message: "Could not send RSVP right now. Please try again." });
+    } finally {
+      setRsvpBusy(false);
+    }
+  };
+
+  const mapsUrl = buildMapsDirectionsUrl(config);
+  const googleCalUrl = buildGoogleCalendarUrl(config);
+  const activeAccent = config.customPalette.accent ?? theme.palette.accent;
+
+  return (
+    <div
+      className={[
+        "ic-stage",
+        embedded ? "is-embedded" : "",
+        embedded && config.features.coverReveal && coverState !== "open" ? "is-cover-locked" : "",
+        isDesktopWide ? "is-desktop-wide" : "",
+        theme.isDarkBody ? "is-dark-body" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      style={cssVars}
+      data-theme={config.themeId}
+    >
+      {/* Floating ambient particles */}
+      {config.features.particles && config.particleStyle !== "none" && (
+        <div className="ic-particles" aria-hidden="true">
+          {PARTICLE_SEEDS.map((p) => (
+            <span
+              key={p.id}
+              className={`ic-particle is-${config.particleStyle}`}
+              style={
+                {
+                  left: p.left,
+                  "--delay": p.delay,
+                  "--dur": p.dur,
+                  "--drift": p.drift,
+                } as React.CSSProperties
+              }
+            />
+          ))}
+        </div>
+      )}
+
+      {/* Tactile Cover Gate */}
+      {config.features.coverReveal && coverState !== "open" && (
+        <div
+          className={`ic-cover-gate ${coverState === "opening" ? "is-opening" : ""}`}
+          role="dialog"
+          aria-modal={!embedded}
+          aria-label={`${config.headline} invitation cover`}
+        >
+          {config.coverStyle === "book" && (
+            <div
+              className="ic-cover-book"
+              role="button"
+              tabIndex={0}
+              onClick={handleOpenCover}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  handleOpenCover();
+                }
+              }}
+            >
+              <div className="ic-cover-spine" aria-hidden="true" />
+              <FiligreeCorner className="ic-corner tl" />
+              <FiligreeCorner className="ic-corner tr" />
+              <FiligreeCorner className="ic-corner bl" />
+              <FiligreeCorner className="ic-corner br" />
+              <LaurelCrest monogram={config.monogram || "A & A"} />
+              <div>
+                <h1 className="ic-cover-title">{config.headline}</h1>
+                <div className="ic-cover-sub">{config.coverSubtitle}</div>
+              </div>
+              <span className="ic-tap-cta">{config.coverCta || "TAP TO OPEN"}</span>
+            </div>
+          )}
+
+          {config.coverStyle === "wax-seal" && (
+            <div
+              className="ic-cover-envelope"
+              role="button"
+              tabIndex={0}
+              onClick={handleOpenCover}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  handleOpenCover();
+                }
+              }}
+            >
+              <div className="ic-envelope-pocket">
+                <div className="ic-envelope-flap" />
+                <div className="ic-satin-ribbon" />
+                <div style={{ position: "relative", zIndex: 4, marginTop: "6px" }}>
+                  <h1 className="ic-cover-title" style={{ color: "#3C342D" }}>
+                    {config.headline}
+                  </h1>
+                  <div className="ic-cover-sub" style={{ color: "#766A60" }}>
+                    {config.occasion}
+                  </div>
+                </div>
+                <div className="ic-wax-seal" aria-hidden="true">
+                  {config.monogram || "C & J"}
+                </div>
+                <span
+                  className="ic-tap-cta"
+                  style={{ color: "#4A4038", borderColor: "rgba(90,77,67,0.45)", zIndex: 4 }}
+                >
+                  {config.coverCta || "TAP SEAL TO OPEN"}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {config.coverStyle === "arch-slide" && (
+            <div className="ic-cover-arch">
+              <IslamicArchSvg />
+              <div style={{ position: "relative", zIndex: 3, marginTop: "42px" }}>
+                <div className="ic-cover-sub" style={{ marginBottom: "10px" }}>
+                  {config.occasion}
+                </div>
+                <h1 className="ic-cover-title">{config.headline}</h1>
+                <div className="ic-cover-sub" style={{ marginTop: "10px" }}>
+                  {config.coverSubtitle}
+                </div>
+              </div>
+              <div
+                ref={slideTrackRef}
+                className="ic-slide-track"
+                role="button"
+                tabIndex={0}
+                aria-label={config.coverCta || "Slide to unseal"}
+                onClick={handleOpenCover}
+                onPointerDown={handleSlidePointerDown}
+                onPointerMove={handleSlidePointerMove}
+                onPointerUp={handleSlidePointerUp}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    handleOpenCover();
+                  }
+                }}
+              >
+                <div
+                  className="ic-slide-thumb"
+                  style={{ transform: `translateX(${Math.round(slidePct * 182)}px)` }}
+                >
+                  →
+                </div>
+                <span className="ic-slide-label">{config.coverCta || "SLIDE TO UNSEAL"}</span>
+              </div>
+            </div>
+          )}
+
+          {config.coverStyle === "botanical-fold" && (
+            <div
+              className="ic-cover-botanical"
+              role="button"
+              tabIndex={0}
+              onClick={handleOpenCover}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  handleOpenCover();
+                }
+              }}
+            >
+              <BotanicalCornerSvg />
+              <BotanicalCornerSvg flip />
+              <div className="ic-cover-sub" style={{ color: "#6B8E76", zIndex: 2 }}>
+                {config.monogram || config.occasion}
+              </div>
+              <h1 className="ic-cover-title" style={{ color: "#9E5840", zIndex: 2 }}>
+                {config.headline}
+              </h1>
+              <div className="ic-cover-sub" style={{ color: "#6F6861", zIndex: 2 }}>
+                {config.coverSubtitle}
+              </div>
+              <span
+                className="ic-tap-cta"
+                style={{ color: "#9E5840", borderColor: "rgba(158,88,64,0.45)", zIndex: 2, marginTop: "14px" }}
+              >
+                {config.coverCta || "OPEN INVITE"}
+              </span>
+            </div>
+          )}
+
+          {config.coverStyle === "deco-pass" && (
+            <div
+              className="ic-cover-deco"
+              role="button"
+              tabIndex={0}
+              onClick={handleOpenCover}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  handleOpenCover();
+                }
+              }}
+            >
+              <ArtDecoFrameSvg />
+              <div className="ic-cover-sub" style={{ zIndex: 2 }}>
+                {config.eyebrow}
+              </div>
+              <h1 className="ic-cover-title" style={{ zIndex: 2 }}>
+                {config.headline}
+              </h1>
+              <div className="ic-cover-sub" style={{ zIndex: 2 }}>
+                {config.coverSubtitle}
+              </div>
+              <button type="button" className="ic-deco-pass-btn" onClick={handleOpenCover}>
+                {config.coverCta || "REVEAL PASS"}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Main Content Shell (Auto-Responsive Mobile Stack / Desktop 2-Column) */}
+      <main className="ic-content-shell">
+        {/* LEFT COLUMN (Sticky on Desktop) — Arched Hero & Companion Phone QR */}
+        <div className="ic-hero-col">
+          <section className="ic-arch-hero" aria-label="Invitation Header">
+            {config.heroPhotoUrl && (
+              <div
+                className="ic-arch-photo-bg"
+                style={{ backgroundImage: `url("${config.heroPhotoUrl}")` }}
+              />
+            )}
+            <div className="ic-arch-inner">
+              <div className="ic-monogram-badge">{config.monogram || "✦"}</div>
+              <div className="ic-eyebrow">{config.eyebrow}</div>
+              {config.partnerOne && config.partnerTwo ? (
+                <>
+                  <h2 className="ic-hero-names">{config.partnerOne}</h2>
+                  {config.partnerOneParents && (
+                    <p className="ic-parent-line">{config.partnerOneParents}</p>
+                  )}
+                  <span className="ic-amp">&amp;</span>
+                  <h2 className="ic-hero-names">{config.partnerTwo}</h2>
+                  {config.partnerTwoParents && (
+                    <p className="ic-parent-line">{config.partnerTwoParents}</p>
+                  )}
+                </>
+              ) : (
+                <>
+                  <h2 className="ic-hero-names">{config.headline}</h2>
+                  {config.partnerOne && <p className="ic-parent-line">{config.partnerOne}</p>}
+                </>
+              )}
+              <p className="ic-invite-copy">{config.invitationLine}</p>
+            </div>
+            <div className="ic-eyebrow" style={{ marginTop: "18px", opacity: 0.72 }}>
+              {dateParts.fullLine} · {config.venueName}
+            </div>
+          </section>
+
+          {isDesktopWide && qrSvg && !embedded && (
+            <aside className="ic-desktop-qr-card" aria-label="Open on phone QR code">
+              <div dangerouslySetInnerHTML={{ __html: qrSvg }} />
+              <div className="ic-desktop-qr-copy">
+                <strong>Open on Cell Phone</strong>
+                <span>Scan for the thumb-friendly mobile experience with 1-tap Maps &amp; Calendar.</span>
+              </div>
+            </aside>
+          )}
+        </div>
+
+        {/* RIGHT COLUMN (Stacked below on Mobile) — Interactive Sections */}
+        <div className="ic-sections-col">
+          {/* 1. Pull-to-Reveal Date Scroll + Live Countdown + Add to Calendar */}
+          <section className="ic-card" aria-label="Save the Date">
+            <div className="ic-section-kicker">SAVE THE DATE</div>
+            <h3 className="ic-section-title">{config.revealTitle || "Pull to Reveal"}</h3>
+
+            <div className="ic-tassel-stage">
+              <div className="ic-scroll-rod" aria-hidden="true" />
+              <div
+                className="ic-scroll-parchment"
+                style={{
+                  maxHeight: tasselRevealed ? "260px" : `${Math.round(28 + tasselProgress * 170)}px`,
+                  padding: tasselRevealed || tasselProgress > 0.2 ? "20px 14px" : "8px 14px",
+                }}
+              >
+                <div className="ic-section-kicker">{dateParts.weekday}</div>
+                <div className="ic-scroll-date-day">{dateParts.day}</div>
+                <div className="ic-scroll-date-month">
+                  {dateParts.month} {dateParts.year}
+                </div>
+                <div className="ic-scroll-ceremony">
+                  {config.ceremonyNote || `${dateParts.time} · ${config.venueName}`}
+                </div>
+              </div>
+
+              {config.features.tasselPull && (
+                <div>
+                  <button
+                    type="button"
+                    className="ic-tassel-handle"
+                    aria-label={tasselRevealed ? "Date revealed" : "Pull or click tassel to reveal date"}
+                    onClick={triggerTasselReveal}
+                    onPointerDown={handleTasselPointerDown}
+                    onPointerMove={handleTasselPointerMove}
+                    onPointerUp={handleTasselPointerUp}
+                  >
+                    <span className="ic-tassel-cord" />
+                    <span className="ic-tassel-knot" />
+                    <span className="ic-tassel-skirt" />
+                  </button>
+                  {!tasselRevealed && (
+                    <div className="ic-tassel-hint">
+                      {config.revealSubtitle || "Drag the silk tassel down (or tap)"}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {showBurst && (
+                <div className="ic-burst-layer" aria-hidden="true">
+                  {BURST_DOTS.map((d) => (
+                    <span
+                      key={d.id}
+                      className="ic-burst-dot"
+                      style={
+                        {
+                          background: d.bg,
+                          "--bx": d.bx,
+                          "--by": d.by,
+                        } as React.CSSProperties
+                      }
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {config.features.countdown && (
+              <div className="ic-countdown-row" aria-label="Countdown to event">
+                <div className="ic-cd-cell">
+                  <div className="ic-cd-val">{countdown.days}</div>
+                  <div className="ic-cd-lbl">Days</div>
+                </div>
+                <div className="ic-cd-cell">
+                  <div className="ic-cd-val">{String(countdown.hours).padStart(2, "0")}</div>
+                  <div className="ic-cd-lbl">Hrs</div>
+                </div>
+                <div className="ic-cd-cell">
+                  <div className="ic-cd-val">{String(countdown.mins).padStart(2, "0")}</div>
+                  <div className="ic-cd-lbl">Min</div>
+                </div>
+                <div className="ic-cd-cell">
+                  <div className="ic-cd-val">{String(countdown.secs).padStart(2, "0")}</div>
+                  <div className="ic-cd-lbl">Sec</div>
+                </div>
+              </div>
+            )}
+
+            {config.features.addToCalendar && (
+              <div className="ic-btn-row">
+                <button type="button" className="ic-btn-primary" onClick={handleDownloadIcs}>
+                  {calSaved ? <Check size={15} /> : <CalendarPlus size={15} />}
+                  {calSaved ? "Calendar File Saved" : "Add to Calendar (.ics)"}
+                </button>
+                <a
+                  className="ic-btn-outline"
+                  href={googleCalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Google Calendar
+                  <ExternalLink size={13} />
+                </a>
+              </div>
+            )}
+          </section>
+
+          {/* 2. 3D Swipeable Festivities & Dress Code Deck */}
+          {config.features.eventsDeck && config.events.length > 0 && (
+            <section className="ic-card" aria-label={config.eventsHeading}>
+              <div className="ic-section-kicker">SWIPE THROUGH THE CELEBRATIONS</div>
+              <h3 className="ic-section-title">{config.eventsHeading}</h3>
+
+              <div
+                className="ic-deck-wrap"
+                onPointerDown={handleDeckPointerDown}
+                onPointerUp={handleDeckPointerUp}
+              >
+                {config.events.map((ev, idx) => {
+                  const total = config.events.length;
+                  let offset = idx - activeEventIdx;
+                  if (offset > total / 2) offset -= total;
+                  if (offset < -total / 2) offset += total;
+                  const visible = Math.abs(offset) <= 1;
+                  const tx = offset * 116;
+                  const rot = offset * 6;
+                  const scale = offset === 0 ? 1 : 0.86;
+                  const zIndex = offset === 0 ? 10 : 5;
+                  return (
+                    <article
+                      key={ev.id}
+                      className="ic-deck-card"
+                      onClick={() => setActiveEventIdx(idx)}
+                      style={{
+                        background: ev.cardBg,
+                        color: ev.cardInk,
+                        transform: `translateX(calc(-50% + ${tx}px)) scale(${scale}) rotate(${rot}deg)`,
+                        opacity: visible ? (offset === 0 ? 1 : 0.78) : 0,
+                        zIndex,
+                        pointerEvents: visible ? "auto" : "none",
+                      }}
+                    >
+                      <div className="ic-deck-icon">
+                        <EventIconGlyph icon={ev.icon} />
+                      </div>
+                      <div>
+                        <div className="ic-deck-meta" style={{ fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em" }}>
+                          {ev.dateLabel} {ev.timeLabel ? `· ${ev.timeLabel}` : ""}
+                        </div>
+                        <h4 className="ic-deck-title">{ev.title}</h4>
+                        {ev.venue && <div className="ic-deck-meta">{ev.venue}</div>}
+                      </div>
+                      {ev.dressCode && (
+                        <div className="ic-dress-pill">
+                          <span
+                            className="ic-dress-dot"
+                            style={{ backgroundColor: ev.dressColor }}
+                          />
+                          <span>{ev.dressCode}</span>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+
+              {config.events.length > 1 && (
+                <div className="ic-deck-controls">
+                  <button
+                    type="button"
+                    className="ic-deck-nav-btn"
+                    aria-label="Previous event"
+                    onClick={() =>
+                      setActiveEventIdx(
+                        (prev) => (prev - 1 + config.events.length) % config.events.length
+                      )
+                    }
+                  >
+                    <ChevronLeft size={16} />
+                  </button>
+                  <div className="ic-deck-dots">
+                    {config.events.map((ev, idx) => (
+                      <button
+                        key={ev.id}
+                        type="button"
+                        aria-label={`View ${ev.title}`}
+                        className={`ic-deck-dot ${idx === activeEventIdx ? "is-active" : ""}`}
+                        onClick={() => setActiveEventIdx(idx)}
+                      />
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    className="ic-deck-nav-btn"
+                    aria-label="Next event"
+                    onClick={() => setActiveEventIdx((prev) => (prev + 1) % config.events.length)}
+                  >
+                    <ChevronRight size={16} />
+                  </button>
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* 3. Arched Photo Story Gallery */}
+          {config.features.photoStory && config.storyPhotos.length > 0 && (
+            <section className="ic-card" aria-label={config.storyHeading}>
+              <div className="ic-section-kicker">MOMENTS</div>
+              <h3 className="ic-section-title">{config.storyHeading}</h3>
+              <div className="ic-story-grid">
+                {config.storyPhotos.map((photo, idx) => (
+                  <figure key={photo.id} className="ic-story-arch" style={{ margin: 0 }}>
+                    {photo.imageUrl ? (
+                      <img src={photo.imageUrl} alt={photo.caption || `Story photo ${idx + 1}`} loading="lazy" />
+                    ) : (
+                      <DefaultStoryBackdrop themeId={config.themeId} index={idx} />
+                    )}
+                    {(photo.caption || photo.subtitle) && (
+                      <figcaption className="ic-story-caption">
+                        {photo.caption && <strong>{photo.caption}</strong>}
+                        {photo.subtitle && <span>{photo.subtitle}</span>}
+                      </figcaption>
+                    )}
+                  </figure>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* 4. Featured Highlight Card (Grand Reception / Walima / Afterparty) */}
+          {config.features.highlightCard && config.highlightTitle && (
+            <section className="ic-highlight-card" aria-label={config.highlightTitle}>
+              <div className="ic-cover-sub">{config.highlightEyebrow}</div>
+              <h3>{config.highlightTitle}</h3>
+              {config.highlightDate && (
+                <div style={{ fontWeight: 600, fontSize: "0.95rem", marginBottom: "6px" }}>
+                  {config.highlightDate}
+                </div>
+              )}
+              {config.highlightDetails && (
+                <div style={{ fontSize: "0.84rem", opacity: 0.88, lineHeight: 1.5 }}>
+                  {config.highlightDetails}
+                </div>
+              )}
+              {config.highlightDressCode && (
+                <div className="ic-highlight-dress">Dress Code: {config.highlightDressCode}</div>
+              )}
+            </section>
+          )}
+
+          {/* 5. Illustrated Venue Route Map + 1-Tap Directions */}
+          {config.features.venueMap && (
+            <section className="ic-card" aria-label="Venue location">
+              <div className="ic-section-kicker">LOCATION</div>
+              <h3 className="ic-section-title">How to Reach</h3>
+              <RouteMapIllustration
+                venueName={config.venueName}
+                accent={activeAccent}
+                isDark={theme.isDarkBody}
+              />
+              <div className="ic-venue-name">{config.venueName}</div>
+              {config.venueAddress && <div className="ic-venue-addr">{config.venueAddress}</div>}
+              <div className="ic-btn-row">
+                <a
+                  className="ic-btn-primary"
+                  href={mapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <MapPin size={15} />
+                  Get Directions
+                </a>
+                <button type="button" className="ic-btn-outline" onClick={() => void handleCopyAddress()}>
+                  {copiedAddr ? <Check size={15} /> : <Copy size={15} />}
+                  {copiedAddr ? "Address Copied" : "Copy Address"}
+                </button>
+              </div>
+            </section>
+          )}
+
+          {/* 6. Live Interactive RSVP Card */}
+          {config.features.rsvpForm && (
+            <section className="ic-card" aria-label="RSVP">
+              <div className="ic-section-kicker">RSVP</div>
+              <h3 className="ic-section-title">{config.rsvpHeading}</h3>
+              <p style={{ fontSize: "0.84rem", color: "var(--ic-ink-muted)", margin: "0 0 10px" }}>
+                {config.rsvpPrompt}
+              </p>
+
+              {rsvpResult?.ok ? (
+                <div className="ic-rsvp-done" role="status">
+                  <strong>{rsvpResult.message}</strong>
+                </div>
+              ) : (
+                <form onSubmit={(e) => void handleRsvpSubmit(e)}>
+                  {/* Invisible honeypot against automated bots */}
+                  <input
+                    type="text"
+                    name="website"
+                    value={honeypot}
+                    onChange={(e) => setHoneypot(e.target.value)}
+                    tabIndex={-1}
+                    autoComplete="off"
+                    style={{ position: "absolute", left: "-9999px", width: "1px", height: "1px" }}
+                    aria-hidden="true"
+                  />
+
+                  <div className="ic-rsvp-toggle" role="group" aria-label="Attendance response">
+                    <button
+                      type="button"
+                      className={`ic-rsvp-pill ${rsvpStatus === "accept" ? "is-selected" : ""}`}
+                      onClick={() => setRsvpStatus("accept")}
+                    >
+                      Joyfully Accepts
+                    </button>
+                    <button
+                      type="button"
+                      className={`ic-rsvp-pill ${rsvpStatus === "decline" ? "is-selected" : ""}`}
+                      onClick={() => setRsvpStatus("decline")}
+                    >
+                      Declines
+                    </button>
+                  </div>
+
+                  <div className="ic-rsvp-fields">
+                    <input
+                      type="text"
+                      className="ic-rsvp-input"
+                      placeholder="Your full name"
+                      value={guestName}
+                      onChange={(e) => setGuestName(e.target.value)}
+                      maxLength={80}
+                      required
+                    />
+                    {rsvpStatus === "accept" && (
+                      <>
+                        <label style={{ fontSize: "0.78rem", color: "var(--ic-ink-muted)" }}>
+                          Number of Guests
+                          <select
+                            className="ic-rsvp-input"
+                            style={{ marginTop: "4px" }}
+                            value={guestCount}
+                            onChange={(e) => setGuestCount(Number(e.target.value))}
+                          >
+                            {[1, 2, 3, 4, 5, 6, 8, 10].map((n) => (
+                              <option key={n} value={n}>
+                                {n} {n === 1 ? "Guest" : "Guests"}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        {config.events.length > 0 && (
+                          <div>
+                            <div style={{ fontSize: "0.76rem", color: "var(--ic-ink-muted)", marginBottom: "6px" }}>
+                              Events you plan to attend:
+                            </div>
+                            <div className="ic-rsvp-events">
+                              {config.events.map((ev) => {
+                                const checked = selectedEvents.includes(ev.title);
+                                return (
+                                  <button
+                                    key={ev.id}
+                                    type="button"
+                                    className={`ic-rsvp-event-chip ${checked ? "is-checked" : ""}`}
+                                    onClick={() => handleToggleEventChoice(ev.title)}
+                                  >
+                                    {checked ? "✓ " : ""}
+                                    {ev.title}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    )}
+                    <textarea
+                      className="ic-rsvp-textarea"
+                      rows={2}
+                      placeholder="Dietary notes or a sweet message for the hosts (optional)"
+                      value={rsvpNote}
+                      onChange={(e) => setRsvpNote(e.target.value)}
+                      maxLength={280}
+                    />
+                    {rsvpResult && !rsvpResult.ok && (
+                      <div style={{ color: "#b91c1c", fontSize: "0.8rem" }}>{rsvpResult.message}</div>
+                    )}
+                    <button type="submit" className="ic-btn-primary" disabled={rsvpBusy}>
+                      {rsvpBusy ? "Sending RSVP..." : "Send RSVP"}
+                    </button>
+                    {config.rsvpDeadline && (
+                      <div style={{ textAlign: "center", fontSize: "0.74rem", color: "var(--ic-ink-muted)" }}>
+                        {config.rsvpDeadline}
+                      </div>
+                    )}
+                  </div>
+                </form>
+              )}
+            </section>
+          )}
+
+          {config.features.showBrandingFooter && (
+            <footer className="ic-viral-footer">
+              Crafted with{" "}
+              <a href="https://navigatorslab.com/invite/" target="_blank" rel="noopener noreferrer">
+                InviteCraft · NavigatorsLab
+              </a>{" "}
+              — Create your free interactive invite ·{" "}
+              <a
+                href="https://github.com/Kayforkind/invite-craft"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Open Source on GitHub
+              </a>
+            </footer>
+          )}
+        </div>
+      </main>
+
+      {/* Floating Ambient Audio Visualizer Toggle */}
+      {config.features.ambientMusic && config.musicPreset !== "none" && (
+        <button
+          type="button"
+          className={`ic-audio-fab ${audioPlaying ? "is-playing" : ""}`}
+          aria-label={audioPlaying ? "Pause ambient music" : "Play ambient music"}
+          title={audioPlaying ? "Pause ambient music" : "Play ambient music"}
+          onClick={handleToggleAudio}
+        >
+          {audioPlaying ? (
+            <>
+              <span className="ic-eq-bar" />
+              <span className="ic-eq-bar" />
+              <span className="ic-eq-bar" />
+            </>
+          ) : (
+            <Volume2 size={18} />
+          )}
+          {!audioPlaying && <span className="sr-only">Play music</span>}
+          {audioPlaying && <VolumeX size={0} aria-hidden="true" />}
+        </button>
+      )}
+    </div>
+  );
+};

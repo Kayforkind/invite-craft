@@ -1,0 +1,33 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "invite-craft-selfhosted",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-31",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "d1_databases": [
+    {
+      "binding": "INVITES_DB",
+      "database_name": "invite-craft-db",
+      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "MEDIA_R2",
+      "bucket_name": "REPLACE_WITH_YOUR_R2_BUCKET"
+    }
+  ],
+  "vars": {
+    "PUBLIC_BASE_URL": "https://your-domain.example/invite"
+  }
+}

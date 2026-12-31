@@ -1,0 +1,40 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "navigators-invite-studio",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-31",
+  "workers_dev": true,
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "routes": [
+    {
+      "pattern": "navigatorslab.com/invite*",
+      "zone_name": "navigatorslab.com"
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "INVITES_DB",
+      "database_name": "navigators-invites-db",
+      "database_id": "f1e4cec2-5cd3-4450-8b9c-d09a5ffc1287"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "MEDIA_R2",
+      "bucket_name": "navigators-insights-vault"
+    }
+  ],
+  "vars": {
+    "PUBLIC_BASE_URL": "https://navigatorslab.com/invite"
+  }
+}
