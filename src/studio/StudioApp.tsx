@@ -10,13 +10,16 @@ import {
   Eye,
   Github,
   Images,
+  KeyRound,
   Link2,
+  Lock,
   MapPin,
   Monitor,
   Moon,
   Palette,
   Plus,
   QrCode,
+  RefreshCw,
   RotateCcw,
   Send,
   Share2,
@@ -27,6 +30,7 @@ import {
   Sparkles,
   Sun,
   Trash2,
+  Unlock,
   Upload,
   Users,
   Wand2,
@@ -35,6 +39,7 @@ import {
 import {
   COVER_STYLES,
   EVENT_ICONS,
+  inviteConfigSchema,
   MUSIC_PRESETS,
   PARTICLE_STYLES,
   sanitizeSlug,
@@ -50,14 +55,18 @@ import {
   type ThemeId,
 } from "../../shared/schema";
 import { auditInviteContent, isAllowedMapUrl } from "../../shared/contentGuard";
+import { generateRandomPin, isValidPin } from "../../shared/pinCrypto";
 import {
   resolveShowcaseUrl,
   SHOWCASE_ARTWORK,
+  SHOWCASE_CATEGORIES,
   SHOWCASE_EXAMPLES,
+  type ShowcaseCategory,
   type ShowcaseExample,
 } from "../../shared/showcaseCatalog";
 import { clonePreset, THEME_LIST, THEMES } from "../../shared/themes";
 import { encodeConfigToHash } from "../../shared/urlCodec";
+import { ForgotPinModal, saveToHostVault } from "../components/ForgotPinModal";
 import { InviteRenderer, type InviteSectionId } from "../engine/InviteRenderer";
 import { generateStandaloneHtml } from "../engine/htmlExporter";
 import { processImageToWebp } from "../engine/webpProcessor";
@@ -75,19 +84,39 @@ interface HostedState {
   mode: "hosted" | "hash";
 }
 
-const STORAGE_DRAFT_KEY = "nl_invitecraft_draft_v2";
+const STORAGE_DRAFT_KEY = "nl_invitecraft_draft_v3";
 const STORAGE_HOSTED_KEY = "nl_invitecraft_hosted_v1";
 
 const OCCASION_OPTIONS = [
-  "Wedding",
+  "Christian Wedding",
+  "Baptism & Christening",
+  "Christmas Eve",
+  "Jewish Wedding",
+  "Bar / Bat Mitzvah",
+  "Hanukkah & Shabbat",
   "Nikah & Walima",
+  "Eid Mubarak",
+  "Iftar & Aqiqah",
+  "Hindu Wedding",
+  "Diwali & Puja",
+  "Anand Karaj",
+  "Buddhist Blessing",
+  "Interfaith Unity",
+  "Wedding",
+  "Destination Wedding",
+  "Tea Ceremony",
   "Engagement",
+  "25th Anniversary",
+  "Housewarming",
   "Baby Shower",
-  "Birthday Gala",
-  "Anniversary",
+  "Quinceañera",
+  "30th Gala",
+  "40th Birthday",
   "Graduation",
-  "Festive Dinner",
-  "Founders Gala",
+  "Executive Summit",
+  "Charity Art Gala",
+  "Retirement Tribute",
+  "Celebration of Life",
 ];
 
 const COVER_LABELS: Record<CoverStyle, string> = {
@@ -123,65 +152,85 @@ const CUSTOM_PAGES: Array<{ id: CustomPageId; step: number; label: string; secti
   { id: "venue", step: 6, label: "6. Maps & RSVP", section: "venue" },
 ];
 
-const EXAMPLE_CATEGORIES = [
-  "All (12)",
-  "Weddings",
-  "Cultural & Festive",
-  "Showers & Birthdays",
-  "Galas & Milestones",
-] as const;
+const EXAMPLE_CATEGORY_TABS: Array<"All" | ShowcaseCategory> = [
+  "All",
+  ...SHOWCASE_CATEGORIES,
+];
 
 const StockArtPicker: React.FC<{
   selectedUrl: string;
   onPick: (url: string) => void;
   onUploadFile: (file: File | undefined) => void;
   onClear?: () => void;
-}> = ({ selectedUrl, onPick, onUploadFile, onClear }) => (
-  <div style={{ marginTop: "4px" }}>
-    <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" }}>
-      <label className="st-small-btn" style={{ cursor: "pointer" }}>
-        <Upload size={12} /> Upload WebP/Photo
-        <input
-          type="file"
-          accept="image/*"
-          style={{ display: "none" }}
-          onChange={(e) => onUploadFile(e.target.files?.[0])}
-        />
-      </label>
-      {selectedUrl && onClear && (
-        <button type="button" className="st-small-btn" onClick={onClear}>
-          Clear Image
-        </button>
-      )}
-      <span className="st-card-sub">or pick curated artwork:</span>
-    </div>
-    <div className="st-art-strip">
-      {SHOWCASE_ARTWORK.map((art) => (
-        <button
-          key={art.id}
-          type="button"
-          title={art.label}
-          className={`st-art-thumb ${selectedUrl === art.src ? "is-active" : ""}`}
-          onClick={() => onPick(art.src)}
+}> = ({ selectedUrl, onPick, onUploadFile, onClear }) => {
+  const [artCat, setArtCat] = useState<string>("All");
+  const artItems =
+    artCat === "All"
+      ? SHOWCASE_ARTWORK
+      : SHOWCASE_ARTWORK.filter((a) => a.category === artCat);
+  return (
+    <div style={{ marginTop: "4px" }}>
+      <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" }}>
+        <label className="st-small-btn" style={{ cursor: "pointer" }}>
+          <Upload size={12} /> Upload WebP/Photo
+          <input
+            type="file"
+            accept="image/*"
+            style={{ display: "none" }}
+            onChange={(e) => onUploadFile(e.target.files?.[0])}
+          />
+        </label>
+        {selectedUrl && onClear && (
+          <button type="button" className="st-small-btn" onClick={onClear}>
+            Clear Image
+          </button>
+        )}
+        <select
+          className="st-select"
+          aria-label="Filter gallery artwork category"
+          style={{ width: "auto", padding: "4px 8px", fontSize: "0.72rem" }}
+          value={artCat}
+          onChange={(e) => setArtCat(e.target.value)}
         >
-          <img src={resolveShowcaseUrl(art.src)} alt={art.label} loading="lazy" />
-        </button>
-      ))}
+          <option value="All">All 24 Artworks</option>
+          <option value="Christian">Christian</option>
+          <option value="Judaism">Judaism</option>
+          <option value="Islam">Islam</option>
+          <option value="Other Faiths">Other Faiths</option>
+          <option value="Weddings">Weddings</option>
+          <option value="Garden & Family">Garden &amp; Family</option>
+          <option value="Gala & Community">Gala &amp; Community</option>
+        </select>
+      </div>
+      <div className="st-art-strip">
+        {artItems.map((art) => (
+          <button
+            key={art.id}
+            type="button"
+            title={`${art.label} (${art.category})`}
+            className={`st-art-thumb ${selectedUrl === art.src ? "is-active" : ""}`}
+            onClick={() => onPick(art.src)}
+          >
+            <img src={resolveShowcaseUrl(art.src)} alt={art.label} loading="lazy" />
+          </button>
+        ))}
+      </div>
     </div>
-  </div>
-);
+  );
+};
 
 export const StudioApp: React.FC = () => {
   const [config, setConfig] = useState<InviteConfig>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_DRAFT_KEY);
       if (saved) {
-        return JSON.parse(saved) as InviteConfig;
+        const parsed = inviteConfigSchema.safeParse(JSON.parse(saved));
+        if (parsed.success) return parsed.data;
       }
     } catch {
       // ignore corrupt local draft
     }
-    return clonePreset("crimson-folio");
+    return SHOWCASE_EXAMPLES[0]!.buildConfig();
   });
 
   const [studioMode, setStudioMode] = useState<StudioMode>("quick");
@@ -189,6 +238,7 @@ export const StudioApp: React.FC = () => {
   const [mobileTab, setMobileTab] = useState<MobileTab>("theme");
   const [studioTheme, setStudioTheme] = useState<"bento" | "blueprint">("bento");
   const [coverResetKey, setCoverResetKey] = useState(0);
+  const [previewPinLock, setPreviewPinLock] = useState(false);
 
   // Publishing & sharing state
   const [hosted, setHosted] = useState<HostedState | null>(() => {
@@ -203,10 +253,13 @@ export const StudioApp: React.FC = () => {
   const [publishing, setPublishing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedPinSheet, setCopiedPinSheet] = useState(false);
 
   // Modals
   const [examplesModalOpen, setExamplesModalOpen] = useState(false);
-  const [exampleCategory, setExampleCategory] = useState<(typeof EXAMPLE_CATEGORIES)[number]>("All (12)");
+  const [exampleCategory, setExampleCategory] = useState<"All" | ShowcaseCategory>("All");
+  const [exampleQuery, setExampleQuery] = useState("");
+  const [forgotPinModalOpen, setForgotPinModalOpen] = useState(false);
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [qrSvg, setQrSvg] = useState("");
   const [qrPngUrl, setQrPngUrl] = useState("");
@@ -246,9 +299,42 @@ export const StudioApp: React.FC = () => {
   }, [studioMode, customPage]);
 
   const filteredExamples = useMemo(() => {
-    if (exampleCategory === "All (12)") return SHOWCASE_EXAMPLES;
-    return SHOWCASE_EXAMPLES.filter((ex) => ex.category === exampleCategory);
-  }, [exampleCategory]);
+    const q = exampleQuery.trim().toLowerCase();
+    return SHOWCASE_EXAMPLES.filter((ex) => {
+      if (exampleCategory !== "All" && ex.category !== exampleCategory) return false;
+      if (!q) return true;
+      return (
+        ex.title.toLowerCase().includes(q) ||
+        ex.occasion.toLowerCase().includes(q) ||
+        ex.category.toLowerCase().includes(q) ||
+        ex.badge.toLowerCase().includes(q)
+      );
+    });
+  }, [exampleCategory, exampleQuery]);
+
+  const lockedEventsCount = useMemo(
+    () => config.events.filter((ev) => ev.pinEnabled).length,
+    [config.events]
+  );
+
+  const updateAccessControl = (patch: Partial<InviteConfig["accessControl"]>) => {
+    setConfig((prev) => ({
+      ...prev,
+      accessControl: { ...prev.accessControl, ...patch },
+    }));
+  };
+
+  const handleGenerateAllEventPins = () => {
+    setConfig((prev) => ({
+      ...prev,
+      events: prev.events.map((ev) => ({
+        ...ev,
+        pinEnabled: true,
+        pin: generateRandomPin(4),
+      })),
+    }));
+    showToast("Generated unique PINs for every event!");
+  };
 
   const effectiveShareUrl = useMemo(() => {
     if (hosted?.shareUrl) return hosted.shareUrl;
@@ -362,6 +448,25 @@ export const StudioApp: React.FC = () => {
       return;
     }
 
+    if (
+      config.accessControl.invitePinEnabled &&
+      !(hosted?.mode === "hosted" && !config.accessControl.invitePin) &&
+      !isValidPin(config.accessControl.invitePin)
+    ) {
+      showToast("Please enter a 4–12 character Invitation PIN (or disable PIN lock).");
+      return;
+    }
+    for (const ev of config.events) {
+      if (
+        ev.pinEnabled &&
+        !(hosted?.mode === "hosted" && !ev.pin) &&
+        !isValidPin(ev.pin)
+      ) {
+        showToast(`Event "${ev.title}" needs a 4–12 character PIN.`);
+        return;
+      }
+    }
+
     setPublishing(true);
     try {
       const desiredSlug = sanitizeSlug(customSlugInput || config.headline) || undefined;
@@ -394,6 +499,13 @@ export const StudioApp: React.FC = () => {
         };
         setHosted(nextHosted);
         localStorage.setItem(STORAGE_HOSTED_KEY, JSON.stringify(nextHosted));
+        saveToHostVault({
+          slug: nextHosted.slug,
+          headline: config.headline,
+          shareUrl: nextHosted.shareUrl,
+          manageToken: nextHosted.manageToken,
+          updatedAt: new Date().toISOString(),
+        });
         setPublishModalOpen(true);
         showToast(isUpdate ? "Hosted link updated live!" : "Live invitation link published!");
         return;
@@ -521,8 +633,63 @@ export const StudioApp: React.FC = () => {
       cardBg: "#ECFDF5",
       cardInk: "#064E3B",
       icon: "sparkles",
+      pinEnabled: true,
+      pin: generateRandomPin(4),
+      pinHash: "",
+      pinHint: "Ask host for event PIN",
     };
     updateConfig("events", [...config.events, newEv]);
+  };
+
+  const buildHostPinSheetText = (): string => {
+    const lines = [
+      `InviteCraft Host Access Sheet — ${config.headline} (${config.occasion})`,
+      `Guest Link: ${effectiveShareUrl}`,
+      `Main Invitation PIN: ${
+        config.accessControl.invitePinEnabled
+          ? config.accessControl.invitePin || "(Set on server)"
+          : "Open (No PIN)"
+      }`,
+      "",
+      "Per-Event PINs:",
+      ...config.events.map(
+        (ev) =>
+          `- ${ev.title} (${ev.dateLabel}): ${
+            ev.pinEnabled ? ev.pin || "(Set on server)" : "Open (No PIN)"
+          }`
+      ),
+    ];
+    if (hosted?.manageToken) {
+      lines.push(
+        "",
+        "=== KEEP PRIVATE (FOR FORGOT-PIN RECOVERY & HOST EDITS) ===",
+        `Host Management Key: ${hosted.manageToken}`
+      );
+    }
+    return lines.join("\n");
+  };
+
+  const handleCopyHostPinSheet = async () => {
+    try {
+      await navigator.clipboard.writeText(buildHostPinSheetText());
+      setCopiedPinSheet(true);
+      showToast("Copied link & PIN sheet!");
+      window.setTimeout(() => setCopiedPinSheet(false), 2200);
+    } catch {
+      showToast("Could not copy PIN sheet.");
+    }
+  };
+
+  const handleDownloadRecoveryCard = () => {
+    const blob = new Blob([buildHostPinSheetText()], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${hosted?.slug || sanitizeSlug(config.headline) || "invite"}-pins-recovery.txt`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
   };
 
   const handleUpdateEvent = (idx: number, patch: Partial<EventItem>) => {
@@ -691,7 +858,7 @@ export const StudioApp: React.FC = () => {
 
           {studioMode === "quick" ? (
             <>
-              {/* Bento Card 1: 12 Rich Examples + 5 Tactile Themes */}
+              {/* Bento Card 1: 28 Multi-Faith & Event Examples + 5 Tactile Themes */}
               <section className="st-bento-card">
                 <div className="st-card-head">
                   <h2 className="st-card-title">Choose Theme &amp; Examples</h2>
@@ -700,7 +867,7 @@ export const StudioApp: React.FC = () => {
                     className="st-small-btn"
                     onClick={() => setExamplesModalOpen(true)}
                   >
-                    <Images size={13} /> 12 Examples
+                    <Images size={13} /> {SHOWCASE_EXAMPLES.length} Examples
                   </button>
                 </div>
                 <div className="st-theme-grid">
@@ -859,7 +1026,122 @@ export const StudioApp: React.FC = () => {
                 </div>
               </section>
 
-              {/* Bento Card 3: Interactive Magic + Jump to Multi-Page Customizer */}
+              {/* Bento Card 3: Invitation PIN, Per-Event PINs & Forgot-PIN Recovery */}
+              <section className="st-bento-card">
+                <div className="st-card-head">
+                  <h2 className="st-card-title">PIN Access &amp; Privacy</h2>
+                  <span className="st-pin-badge">
+                    <Lock size={11} />
+                    {config.accessControl.invitePinEnabled ? "Invite Locked" : "Open Link"} ·{" "}
+                    {lockedEventsCount}/{config.events.length} Events
+                  </span>
+                </div>
+                <div className="st-field-stack">
+                  <div
+                    className="st-toggle-row"
+                    onClick={() => {
+                      const nextOn = !config.accessControl.invitePinEnabled;
+                      updateAccessControl({
+                        invitePinEnabled: nextOn,
+                        invitePin:
+                          nextOn && !config.accessControl.invitePin
+                            ? generateRandomPin(4)
+                            : config.accessControl.invitePin,
+                      });
+                    }}
+                  >
+                    <span>Require PIN to Open Invitation</span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={config.accessControl.invitePinEnabled}
+                      aria-label="Require PIN to Open Invitation"
+                      className={`st-switch ${config.accessControl.invitePinEnabled ? "is-on" : ""}`}
+                    />
+                  </div>
+
+                  {config.accessControl.invitePinEnabled && (
+                    <div className="st-pin-box">
+                      <label className="st-label">
+                        Invitation Access PIN (4–12 letters or digits)
+                        <div className="st-pin-row">
+                          <input
+                            className="st-input st-pin-mono"
+                            value={config.accessControl.invitePin}
+                            maxLength={12}
+                            onChange={(e) =>
+                              updateAccessControl({
+                                invitePin: e.target.value.replace(/[^A-Za-z0-9]/g, ""),
+                              })
+                            }
+                            placeholder="4829"
+                          />
+                          <button
+                            type="button"
+                            className="st-small-btn"
+                            title="Generate random 4-digit PIN"
+                            onClick={() => updateAccessControl({ invitePin: generateRandomPin(4) })}
+                          >
+                            <RefreshCw size={12} /> New
+                          </button>
+                        </div>
+                      </label>
+                      <label className="st-label">
+                        Guest PIN Hint (shown on lock screen)
+                        <input
+                          className="st-input"
+                          value={config.accessControl.invitePinHint}
+                          maxLength={100}
+                          onChange={(e) => updateAccessControl({ invitePinHint: e.target.value })}
+                          placeholder="Ask the host family for your PIN"
+                        />
+                      </label>
+                      <label className="st-label">
+                        Creator Forgot-PIN Recovery Passphrase (optional, min 6 chars)
+                        <input
+                          type="password"
+                          className="st-input"
+                          value={config.accessControl.recoveryPassphrase}
+                          maxLength={80}
+                          onChange={(e) =>
+                            updateAccessControl({ recoveryPassphrase: e.target.value })
+                          }
+                          placeholder="Lets you create a new PIN on any device"
+                        />
+                      </label>
+                    </div>
+                  )}
+
+                  <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      className="st-small-btn"
+                      onClick={handleGenerateAllEventPins}
+                    >
+                      <RefreshCw size={12} /> New PINs for All Events
+                    </button>
+                    <button
+                      type="button"
+                      className="st-small-btn"
+                      onClick={() => {
+                        setStudioMode("custom");
+                        setCustomPage("events");
+                      }}
+                    >
+                      <Lock size={12} /> Per-Event PINs →
+                    </button>
+                    <button
+                      type="button"
+                      className="st-small-btn"
+                      onClick={() => setForgotPinModalOpen(true)}
+                    >
+                      <KeyRound size={12} /> Forgot / Reset PIN
+                    </button>
+                  </div>
+                </div>
+              </section>
+
+              {/* Bento Card 4: Interactive Magic + Jump to Multi-Page Customizer */}
               <section className="st-bento-card">
                 <div className="st-card-head">
                   <h2 className="st-card-title">Interactive Magic</h2>
@@ -1172,10 +1454,20 @@ export const StudioApp: React.FC = () => {
               {customPage === "events" && (
                 <section className="st-bento-card">
                   <div className="st-card-head">
-                    <h2 className="st-card-title">Page 4 · Events, Photos &amp; Event Maps</h2>
-                    <button type="button" className="st-small-btn" onClick={handleAddEvent}>
-                      <Plus size={13} /> Add Event
-                    </button>
+                    <h2 className="st-card-title">Page 4 · Events, PINs, Photos &amp; Maps</h2>
+                    <div style={{ display: "flex", gap: "5px" }}>
+                      <button
+                        type="button"
+                        className="st-small-btn"
+                        title="Generate a fresh unique PIN for every event"
+                        onClick={handleGenerateAllEventPins}
+                      >
+                        <RefreshCw size={12} /> All PINs
+                      </button>
+                      <button type="button" className="st-small-btn" onClick={handleAddEvent}>
+                        <Plus size={13} /> Add
+                      </button>
+                    </div>
                   </div>
                   <div className="st-field-stack">
                     <label className="st-label">
@@ -1277,6 +1569,62 @@ export const StudioApp: React.FC = () => {
                               style={{ width: "32px", height: "32px", border: "none", background: "transparent" }}
                             />
                           </div>
+                        </div>
+                        <div className="st-pin-box">
+                          <div
+                            className="st-toggle-row"
+                            onClick={() => {
+                              const nextOn = !ev.pinEnabled;
+                              handleUpdateEvent(idx, {
+                                pinEnabled: nextOn,
+                                pin: nextOn && !ev.pin ? generateRandomPin(4) : ev.pin,
+                              });
+                            }}
+                          >
+                            <span style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "0.74rem", fontWeight: 700 }}>
+                              <Lock size={12} /> Event PIN Lock
+                            </span>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={ev.pinEnabled}
+                              aria-label={`Require PIN for ${ev.title}`}
+                              className={`st-switch ${ev.pinEnabled ? "is-on" : ""}`}
+                            />
+                          </div>
+                          {ev.pinEnabled && (
+                            <>
+                              <div className="st-pin-row">
+                                <input
+                                  className="st-input st-pin-mono"
+                                  value={ev.pin}
+                                  maxLength={12}
+                                  onChange={(e) =>
+                                    handleUpdateEvent(idx, {
+                                      pin: e.target.value.replace(/[^A-Za-z0-9]/g, ""),
+                                    })
+                                  }
+                                  placeholder="Event PIN (4–12 chars)"
+                                />
+                                <button
+                                  type="button"
+                                  className="st-small-btn"
+                                  onClick={() =>
+                                    handleUpdateEvent(idx, { pin: generateRandomPin(4) })
+                                  }
+                                >
+                                  <RefreshCw size={12} /> New
+                                </button>
+                              </div>
+                              <input
+                                className="st-input"
+                                value={ev.pinHint}
+                                maxLength={80}
+                                onChange={(e) => handleUpdateEvent(idx, { pinHint: e.target.value })}
+                                placeholder="Event PIN hint (e.g. Close family & bridal party)"
+                              />
+                            </>
+                          )}
                         </div>
                         <div className="st-label">
                           Event Card Photo
@@ -1491,6 +1839,79 @@ export const StudioApp: React.FC = () => {
                         placeholder={sanitizeSlug(config.headline) || "aarav-ananya"}
                       />
                     </label>
+                    <div className="st-pin-box">
+                      <div
+                        className="st-toggle-row"
+                        onClick={() => {
+                          const nextOn = !config.accessControl.invitePinEnabled;
+                          updateAccessControl({
+                            invitePinEnabled: nextOn,
+                            invitePin:
+                              nextOn && !config.accessControl.invitePin
+                                ? generateRandomPin(4)
+                                : config.accessControl.invitePin,
+                          });
+                        }}
+                      >
+                        <span style={{ fontWeight: 700, fontSize: "0.76rem" }}>
+                          Master Invitation PIN Lock
+                        </span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={config.accessControl.invitePinEnabled}
+                          className={`st-switch ${config.accessControl.invitePinEnabled ? "is-on" : ""}`}
+                        />
+                      </div>
+                      {config.accessControl.invitePinEnabled && (
+                        <>
+                          <div className="st-pin-row">
+                            <input
+                              className="st-input st-pin-mono"
+                              value={config.accessControl.invitePin}
+                              maxLength={12}
+                              onChange={(e) =>
+                                updateAccessControl({
+                                  invitePin: e.target.value.replace(/[^A-Za-z0-9]/g, ""),
+                                })
+                              }
+                              placeholder="Invitation PIN"
+                            />
+                            <button
+                              type="button"
+                              className="st-small-btn"
+                              onClick={() => updateAccessControl({ invitePin: generateRandomPin(4) })}
+                            >
+                              <RefreshCw size={12} /> New
+                            </button>
+                          </div>
+                          <input
+                            className="st-input"
+                            value={config.accessControl.invitePinHint}
+                            maxLength={100}
+                            onChange={(e) => updateAccessControl({ invitePinHint: e.target.value })}
+                            placeholder="Guest hint shown on PIN gate"
+                          />
+                          <input
+                            type="password"
+                            className="st-input"
+                            value={config.accessControl.recoveryPassphrase}
+                            maxLength={80}
+                            onChange={(e) =>
+                              updateAccessControl({ recoveryPassphrase: e.target.value })
+                            }
+                            placeholder="Creator forgot-PIN recovery passphrase (min 6 chars)"
+                          />
+                          <input
+                            className="st-input"
+                            value={config.accessControl.recoveryHint}
+                            maxLength={80}
+                            onChange={(e) => updateAccessControl({ recoveryHint: e.target.value })}
+                            placeholder="Reminder hint for your recovery passphrase"
+                          />
+                        </>
+                      )}
+                    </div>
                   </div>
                 </section>
               )}
@@ -1540,7 +1961,27 @@ export const StudioApp: React.FC = () => {
                 className="st-small-btn"
                 onClick={() => setExamplesModalOpen(true)}
               >
-                <Images size={13} /> 12 Examples
+                <Images size={13} /> {SHOWCASE_EXAMPLES.length} Examples
+              </button>
+              <button
+                type="button"
+                className="st-small-btn"
+                style={
+                  previewPinLock
+                    ? { background: "var(--nl-accent)", color: "#ffffff", borderColor: "var(--nl-accent)" }
+                    : undefined
+                }
+                onClick={() => setPreviewPinLock((v) => !v)}
+              >
+                {previewPinLock ? <Unlock size={13} /> : <Lock size={13} />}
+                {previewPinLock ? "Exit PIN Test" : "Test PIN Lock"}
+              </button>
+              <button
+                type="button"
+                className="st-small-btn"
+                onClick={() => setForgotPinModalOpen(true)}
+              >
+                <KeyRound size={13} /> Reset PINs
               </button>
               <button
                 type="button"
@@ -1576,6 +2017,8 @@ export const StudioApp: React.FC = () => {
                     shareUrl={effectiveShareUrl}
                     coverResetKey={coverResetKey}
                     activeSection={activePreviewSection}
+                    previewPinLock={previewPinLock}
+                    onExitPinPreview={() => setPreviewPinLock(false)}
                   />
                 </div>
               </div>
@@ -1591,6 +2034,8 @@ export const StudioApp: React.FC = () => {
                       shareUrl={effectiveShareUrl}
                       coverResetKey={coverResetKey}
                       activeSection={activePreviewSection}
+                      previewPinLock={previewPinLock}
+                      onExitPinPreview={() => setPreviewPinLock(false)}
                     />
                   </div>
                 </div>
@@ -1712,20 +2157,22 @@ export const StudioApp: React.FC = () => {
         </button>
       </nav>
 
-      {/* 12-Example Visual Showcase Gallery Modal */}
+      {/* 28-Example Multi-Faith & All-Events Showcase Gallery Modal */}
       {examplesModalOpen && (
         <div
           className="st-modal-bg"
           role="dialog"
           aria-modal="true"
-          aria-label="Browse 12 Interactive Invitation Examples"
+          aria-label={`Browse ${SHOWCASE_EXAMPLES.length} Interactive Invitation Examples`}
         >
           <div className="st-modal is-wide">
             <div className="st-modal-head">
               <div>
-                <h2>Explore 12 Interactive Invitation Examples</h2>
+                <h2>
+                  Explore {SHOWCASE_EXAMPLES.length} Religious, Cultural &amp; Life Event Examples
+                </h2>
                 <span className="st-card-sub">
-                  Each template ships with curated WebP artwork, multi-event cards, Google Maps &amp; interactive animations — click any card to load &amp; customize every page.
+                  Covering Christian, Judaism, Islam, Hindu, Sikh, Buddhist, Interfaith, Family, Milestones &amp; Corporate events — every template ships with curated WebP artwork, Google Maps &amp; per-event PIN locks.
                 </span>
               </div>
               <button type="button" className="st-icon-btn" onClick={() => setExamplesModalOpen(false)}>
@@ -1733,17 +2180,31 @@ export const StudioApp: React.FC = () => {
               </button>
             </div>
 
-            <div className="st-subtabs" style={{ marginTop: "6px" }}>
-              {EXAMPLE_CATEGORIES.map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  className={`st-subtab ${exampleCategory === cat ? "is-active" : ""}`}
-                  onClick={() => setExampleCategory(cat)}
-                >
-                  {cat}
-                </button>
-              ))}
+            <input
+              type="search"
+              className="st-examples-search"
+              value={exampleQuery}
+              onChange={(e) => setExampleQuery(e.target.value)}
+              placeholder="Search Christian, Judaism, Islam, Sikh, Buddhist, Hindu, Baptism, Chuppah, Nikah, Birthday, Memorial..."
+            />
+
+            <div className="st-subtabs" style={{ marginTop: "2px" }}>
+              {EXAMPLE_CATEGORY_TABS.map((cat) => {
+                const count =
+                  cat === "All"
+                    ? SHOWCASE_EXAMPLES.length
+                    : SHOWCASE_EXAMPLES.filter((e) => e.category === cat).length;
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    className={`st-subtab ${exampleCategory === cat ? "is-active" : ""}`}
+                    onClick={() => setExampleCategory(cat)}
+                  >
+                    {cat} ({count})
+                  </button>
+                );
+              })}
             </div>
 
             <div className="st-examples-grid">
@@ -1761,7 +2222,7 @@ export const StudioApp: React.FC = () => {
                   <div className="st-example-meta">
                     <strong>{ex.title}</strong>
                     <span>
-                      {ex.occasion} · {THEMES[ex.themeId].name}
+                      {ex.category} · {THEMES[ex.themeId].name}
                     </span>
                   </div>
                 </button>
@@ -1771,7 +2232,7 @@ export const StudioApp: React.FC = () => {
         </div>
       )}
 
-      {/* Publish Success Modal */}
+      {/* Publish Success Modal (with Guest PIN Sheet + Host Forgot-PIN Recovery Key) */}
       {publishModalOpen && hosted && (
         <div className="st-modal-bg" role="dialog" aria-modal="true" aria-label="Published Invitation Link">
           <div className="st-modal">
@@ -1789,7 +2250,7 @@ export const StudioApp: React.FC = () => {
               Share this single link on WhatsApp, iMessage, Instagram, or email. It automatically adapts to
               cell phones, tablets, and desktop browsers.
             </p>
-            <div className="st-item-card" style={{ marginBottom: "14px" }}>
+            <div className="st-item-card" style={{ marginBottom: "12px" }}>
               <strong style={{ fontSize: "0.74rem", color: "var(--nl-muted)" }}>GUEST INVITATION LINK</strong>
               <input className="st-input" readOnly value={hosted.shareUrl} onFocus={(e) => e.currentTarget.select()} />
               <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
@@ -1804,20 +2265,89 @@ export const StudioApp: React.FC = () => {
                 </a>
               </div>
             </div>
+
+            {(config.accessControl.invitePinEnabled || lockedEventsCount > 0) && (
+              <div className="st-item-card" style={{ marginBottom: "12px" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+                  <strong style={{ fontSize: "0.74rem", color: "var(--nl-accent)" }}>
+                    GUEST ACCESS PINS (SHARE ONLY WITH INVITED GUESTS)
+                  </strong>
+                  <button type="button" className="st-small-btn" onClick={() => void handleCopyHostPinSheet()}>
+                    {copiedPinSheet ? <Check size={12} /> : <Copy size={12} />}
+                    {copiedPinSheet ? "Copied" : "Copy PINs"}
+                  </button>
+                </div>
+                <div className="ic-pin-sheet">
+                  <div className="ic-pin-sheet-row is-main">
+                    <span>Main Invitation PIN</span>
+                    <code>
+                      {config.accessControl.invitePinEnabled
+                        ? config.accessControl.invitePin || "(Active)"
+                        : "Open"}
+                    </code>
+                  </div>
+                  {config.events.map((ev) => (
+                    <div key={ev.id} className="ic-pin-sheet-row">
+                      <span>{ev.title}</span>
+                      <code>{ev.pinEnabled ? ev.pin || "(Active)" : "Open"}</code>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {hosted.mode === "hosted" && hosted.manageToken && (
               <div className="st-item-card">
                 <strong style={{ fontSize: "0.74rem", color: "var(--nl-accent)" }}>
-                  PRIVATE HOST MANAGEMENT KEY (SAVED IN THIS BROWSER)
+                  PRIVATE HOST KEY (EDIT, VIEW RSVPS &amp; RESET FORGOTTEN PINS)
                 </strong>
                 <p style={{ fontSize: "0.76rem", color: "var(--nl-muted)", margin: 0 }}>
-                  Only someone with this key can edit your invitation or view guest RSVPs.
+                  Saved in this browser. Download your recovery card so you can create new PINs anytime if you ever forget them.
                 </p>
                 <input className="st-input" readOnly value={hosted.manageToken} />
+                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                  <button type="button" className="st-small-btn" onClick={handleDownloadRecoveryCard}>
+                    <Download size={13} /> Download Recovery &amp; PIN Card (.txt)
+                  </button>
+                  <button
+                    type="button"
+                    className="st-small-btn"
+                    onClick={() => {
+                      setPublishModalOpen(false);
+                      setForgotPinModalOpen(true);
+                    }}
+                  >
+                    <KeyRound size={13} /> Reset / Create New PINs
+                  </button>
+                </div>
               </div>
             )}
           </div>
         </div>
       )}
+
+      {/* Creator Forgot-PIN Recovery & New PIN Modal */}
+      <ForgotPinModal
+        open={forgotPinModalOpen}
+        initialSlug={hosted?.mode === "hosted" ? hosted.slug : ""}
+        initialManageToken={hosted?.mode === "hosted" ? hosted.manageToken : ""}
+        recoveryHint={config.accessControl.recoveryHint}
+        onClose={() => setForgotPinModalOpen(false)}
+        onPinsUpdated={({ newInvitePin, invitePinEnabled, rotatedManageToken }) => {
+          if (hosted && rotatedManageToken) {
+            const updatedHosted: HostedState = { ...hosted, manageToken: rotatedManageToken };
+            setHosted(updatedHosted);
+            localStorage.setItem(STORAGE_HOSTED_KEY, JSON.stringify(updatedHosted));
+          }
+          if (newInvitePin !== undefined) {
+            updateAccessControl({
+              invitePinEnabled,
+              invitePin: newInvitePin,
+            });
+          }
+          showToast("New PINs saved! Old PINs have been revoked.");
+        }}
+      />
 
       {/* QR Code Modal */}
       {qrModalOpen && (

@@ -803,6 +803,55 @@ body,
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 5px;
   margin-top: 6px;
+  max-height: 150px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.st-pin-box {
+  padding: 10px;
+  border-radius: 11px;
+  border: 1px solid rgba(5, 150, 105, 0.25);
+  background: var(--nl-accent-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.st-pin-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.st-pin-mono {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.st-pin-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--nl-accent-soft);
+  color: var(--nl-accent);
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.st-examples-search {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--nl-border);
+  background: var(--nl-surface-alt);
+  color: var(--nl-ink);
+  font-size: 0.84rem;
+  margin-bottom: 10px;
 }
 
 .st-art-thumb {

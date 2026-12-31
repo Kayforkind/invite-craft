@@ -3,6 +3,7 @@ import {
   escapeJsonForHtmlScript,
   type InviteConfig,
 } from "../../shared/schema";
+import { hashPinOffline, isValidPin } from "../../shared/pinCrypto";
 import { THEMES } from "../../shared/themes";
 import {
   buildAppleMapsUrl,
@@ -16,9 +17,10 @@ import {
 
 /**
  * Generates a 100% self-contained single-file HTML invitation that runs offline
- * or on any static host (GitHub Pages, Netlify, Cloudflare Pages, local file)
- * with tactile cover reveal, pull-to-reveal silk tassel, swipeable festivities,
- * countdown, .ics download, route map, and auto-responsive Mobile + Desktop layouts.
+ * or on any static host (GitHub Pages, Netlify, Cloudflare Pages, local file://)
+ * with tactile cover reveal, Invitation PIN gate, Per-Event PIN locks (never storing
+ * plaintext PINs), pull-to-reveal silk tassel, swipeable festivities, countdown,
+ * .ics with VALARM reminders, Google Maps, and auto-responsive Mobile + Desktop layouts.
  */
 export function generateStandaloneHtml(config: InviteConfig): string {
   const theme = THEMES[config.themeId];
@@ -39,6 +41,23 @@ export function generateStandaloneHtml(config: InviteConfig): string {
   const absAsset = (u: string): string =>
     u.startsWith("/showcase/") ? `https://navigatorslab.com/invite${u}` : u;
 
+  // Compute salted offline SHA-256 verification hashes — NEVER embed plaintext PINs!
+  const invitePinHash =
+    config.accessControl.invitePinEnabled && isValidPin(config.accessControl.invitePin)
+      ? hashPinOffline(config.accessControl.invitePin)
+      : config.accessControl.invitePinEnabled && config.accessControl.invitePinHash
+      ? config.accessControl.invitePinHash
+      : "";
+
+  const eventPinMap: Record<string, string> = {};
+  for (const ev of config.events) {
+    if (ev.pinEnabled && isValidPin(ev.pin)) {
+      eventPinMap[ev.id] = hashPinOffline(ev.pin);
+    } else if (ev.pinEnabled && ev.pinHash) {
+      eventPinMap[ev.id] = ev.pinHash;
+    }
+  }
+
   const safeData = escapeJsonForHtmlScript({
     eventDateIso: config.eventDateIso,
     icsRaw,
@@ -48,12 +67,14 @@ export function generateStandaloneHtml(config: InviteConfig): string {
     rsvpEmail: config.rsvpEmailFallback,
     layoutTarget: config.layoutTarget,
     eventsCount: config.events.length,
+    invitePinHash,
+    eventPinMap,
   });
 
   const eventsHtml = config.events
-    .map(
-      (ev, i) => `
-      <article class="deck-card" data-idx="${i}" style="background:${escapeHtml(ev.cardBg)};color:${escapeHtml(ev.cardInk)}">
+    .map((ev, i) => {
+      const hasEvPin = Boolean(eventPinMap[ev.id]);
+      const unlockedInner = `
         ${ev.imageUrl ? `<img src="${escapeHtml(absAsset(ev.imageUrl))}" alt="${escapeHtml(ev.title)}" style="width:calc(100% + 32px);margin:-20px -16px 8px;height:96px;object-fit:cover;border-radius:18px 18px 0 0" loading="lazy" />` : ""}
         <div class="deck-meta">${escapeHtml(ev.dateLabel)}${ev.timeLabel ? ` · ${escapeHtml(ev.timeLabel)}` : ""}</div>
         <h4>${escapeHtml(ev.title)}</h4>
@@ -65,9 +86,27 @@ export function generateStandaloneHtml(config: InviteConfig): string {
               : ""
           }
           <a class="dress-pill" style="text-decoration:none;background:#0f172a;color:#fff" href="${escapeHtml(buildEventMapsUrl(ev.venue || config.venueName, config.venueAddress, ev.mapsUrl))}" target="_blank" rel="nofollow noopener noreferrer">Map ↗</a>
-        </div>
-      </article>`
-    )
+        </div>`;
+
+      return `
+      <article class="deck-card" data-idx="${i}" data-ev-id="${escapeHtml(ev.id)}" style="background:${escapeHtml(ev.cardBg)};color:${escapeHtml(ev.cardInk)}">
+        ${
+          hasEvPin
+            ? `<div class="ev-lock-box" data-ev-lock="${escapeHtml(ev.id)}">
+                <div class="deck-meta">${escapeHtml(ev.dateLabel)} · PIN REQUIRED</div>
+                <h4>${escapeHtml(ev.title)}</h4>
+                <div class="deck-venue">${escapeHtml(ev.pinHint || "Enter this event's PIN to reveal details")}</div>
+                <form class="ev-pin-form" data-ev-form="${escapeHtml(ev.id)}">
+                  <input class="ev-pin-in" type="password" maxlength="12" placeholder="EVENT PIN" aria-label="PIN for ${escapeHtml(ev.title)}" />
+                  <button type="submit" class="ev-pin-btn">Unlock</button>
+                </form>
+                <div class="ev-pin-err" data-ev-err="${escapeHtml(ev.id)}"></div>
+              </div>
+              <div class="ev-secret-body" data-ev-body="${escapeHtml(ev.id)}" style="display:none;width:100%">${unlockedInner}</div>`
+            : unlockedInner
+        }
+      </article>`;
+    })
     .join("");
 
   const photosHtml = config.storyPhotos
@@ -101,10 +140,22 @@ export function generateStandaloneHtml(config: InviteConfig): string {
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>${escapeHtml(config.headline)} — ${escapeHtml(config.occasion)}</title>
-<meta name="description" content="${escapeHtml(config.invitationLine)} · ${escapeHtml(dateParts.fullLine)} at ${escapeHtml(config.venueName)}" />
+<meta name="description" content="${escapeHtml(invitePinHash ? "Private PIN-protected invitation" : `${config.invitationLine} · ${dateParts.fullLine} at ${config.venueName}`)}" />
 <style>
 :root{--cover-bg:${escapeHtml(coverBg)};--cover-alt:${escapeHtml(p.coverBgAlt)};--cover-ink:${escapeHtml(p.coverInk)};--primary:${escapeHtml(primary)};--accent:${escapeHtml(accent)};--accent-soft:${escapeHtml(p.accentSoft)};--surface:${escapeHtml(surface)};--card:${escapeHtml(p.surfaceCard)};--ink:${escapeHtml(ink)};--muted:${escapeHtml(p.inkMuted)};--border:${escapeHtml(p.border)};--display:Georgia,'Times New Roman',serif;--body:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;}
 *{box-sizing:border-box}html,body{margin:0;padding:0;background:var(--surface);color:var(--ink);font-family:var(--body);-webkit-font-smoothing:antialiased}
+.pin-gate{position:fixed;inset:0;z-index:70;display:flex;align-items:center;justify-content:center;padding:20px;background:radial-gradient(circle at 50% 30%,var(--cover-bg),var(--cover-alt));color:var(--cover-ink)}
+.pin-gate.is-hidden{display:none}
+.pin-card{width:min(380px,100%);border-radius:22px;padding:30px 24px;border:1.5px solid rgba(255,255,255,.26);background:rgba(0,0,0,.22);text-align:center;box-shadow:0 28px 60px rgba(0,0,0,.45)}
+.pin-card h1{font-family:var(--display);font-size:2rem;margin:8px 0}
+.pin-input{width:100%;padding:12px 14px;border-radius:12px;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.94);color:#0f172a;font:700 1.05rem ui-monospace,monospace;letter-spacing:.22em;text-align:center;text-transform:uppercase;margin:12px 0 8px}
+.pin-btn{width:100%;padding:12px;border-radius:999px;border:none;background:linear-gradient(135deg,#f7e2aa,#cfa049);color:#0f172a;font-weight:700;letter-spacing:.14em;text-transform:uppercase;cursor:pointer}
+.pin-err{color:#fecaca;font-size:.78rem;min-height:18px;margin-bottom:6px;font-weight:600}
+.ev-lock-box{width:100%;display:flex;flex-direction:column;align-items:center;gap:8px;justify-content:center;margin:auto 0}
+.ev-pin-form{display:flex;gap:6px;width:100%;margin-top:4px}
+.ev-pin-in{flex:1;min-width:0;padding:7px 8px;border-radius:9px;border:1px solid rgba(15,23,42,.22);background:rgba(255,255,255,.94);color:#0f172a;font:700 .8rem ui-monospace,monospace;text-align:center;text-transform:uppercase}
+.ev-pin-btn{padding:7px 11px;border-radius:9px;border:none;background:#0f172a;color:#fff;font-size:.72rem;font-weight:700;cursor:pointer}
+.ev-pin-err{font-size:.7rem;color:#b91c1c;font-weight:600}
 .cover{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:20px;background:radial-gradient(circle at 50% 30%,var(--cover-bg),var(--cover-alt));color:var(--cover-ink);transition:opacity .7s ease,transform .8s ease;perspective:1200px}
 .cover.is-open{opacity:0;pointer-events:none;transform:scale(1.06)}
 .cover-card{width:min(350px,92%);aspect-ratio:9/14;border-radius:18px;border:1.5px solid rgba(255,255,255,.28);background:linear-gradient(155deg,var(--cover-bg),var(--cover-alt));box-shadow:0 28px 60px rgba(0,0,0,.44);padding:34px 24px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;text-align:center;cursor:pointer;transform-origin:left center;transition:transform .85s cubic-bezier(.22,1,.36,1)}
@@ -134,8 +185,8 @@ main.shell{width:100%;max-width:470px;margin:0 auto;padding:20px 16px 80px;displ
 .btn-p,.btn-o{padding:11px 18px;border-radius:999px;font-size:.76rem;font-weight:600;letter-spacing:.08em;text-transform:uppercase;text-decoration:none;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
 .btn-p{background:var(--primary);color:${theme.isDarkBody ? "#0B1528" : "#FFFFFF"};border:none}
 .btn-o{background:transparent;color:var(--ink);border:1px solid var(--border)}
-.deck-wrap{position:relative;height:256px;margin:12px 0;user-select:none}
-.deck-card{position:absolute;top:6px;left:50%;width:min(264px,80%);min-height:228px;padding:20px 16px;border-radius:20px;box-shadow:0 16px 32px rgba(0,0,0,.14);display:flex;flex-direction:column;align-items:center;justify-content:space-between;transition:transform .4s ease,opacity .35s ease;cursor:pointer}
+.deck-wrap{position:relative;height:292px;margin:12px 0;user-select:none}
+.deck-card{position:absolute;top:6px;left:50%;width:min(276px,82%);min-height:264px;padding:20px 16px;border-radius:20px;box-shadow:0 16px 32px rgba(0,0,0,.14);display:flex;flex-direction:column;align-items:center;justify-content:space-between;transition:transform .4s ease,opacity .35s ease;cursor:pointer;overflow:hidden}
 .deck-card h4{font-family:var(--display);font-size:1.6rem;margin:6px 0}.deck-meta{font-size:.75rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase}.deck-venue{font-size:.8rem;opacity:.85}
 .dress-pill{display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.85);color:#1f2937;font-size:.74rem;font-weight:600}
 .dress-dot{width:12px;height:12px;border-radius:999px}
@@ -153,6 +204,22 @@ footer{text-align:center;font-size:.76rem;color:var(--muted)}footer a{color:var(
 </style>
 </head>
 <body class="${layoutClass}">
+${
+  invitePinHash
+    ? `<div class="pin-gate" id="pinGate">
+  <div class="pin-card">
+    <div class="kicker">${escapeHtml(config.occasion)} · PIN REQUIRED</div>
+    <h1>${escapeHtml(config.headline)}</h1>
+    ${config.accessControl.invitePinHint ? `<p style="font-size:.8rem;opacity:.88">Hint: ${escapeHtml(config.accessControl.invitePinHint)}</p>` : ""}
+    <form id="invitePinForm">
+      <input class="pin-input" id="invitePinInput" type="password" maxlength="12" placeholder="ENTER PIN" required />
+      <div class="pin-err" id="invitePinErr"></div>
+      <button type="submit" class="pin-btn">Unlock Invitation</button>
+    </form>
+  </div>
+</div>`
+    : ""
+}
 ${
   config.features.coverReveal
     ? `<div class="cover" id="coverGate">
@@ -286,6 +353,60 @@ ${config.features.ambientMusic && config.musicPreset !== "none" ? `<button type=
 <script>
 (function(){
   const DATA = ${safeData};
+  const K=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+  const rotr=(x,n)=>(x>>>n)|(x<<(32-n));
+  function sha256(str){
+    const b=new TextEncoder().encode(str),bl=b.length*8,tl=Math.ceil((b.length+9)/64)*64,p=new Uint8Array(tl);
+    p.set(b);p[b.length]=0x80;const v=new DataView(p.buffer);v.setUint32(tl-8,Math.floor(bl/0x100000000),false);v.setUint32(tl-4,bl>>>0,false);
+    let h0=0x6a09e667,h1=0xbb67ae85,h2=0x3c6ef372,h3=0xa54ff53a,h4=0x510e527f,h5=0x9b05688c,h6=0x1f83d9ab,h7=0x5be0cd19;
+    const w=new Uint32Array(64);
+    for(let o=0;o<tl;o+=64){
+      for(let i=0;i<16;i++)w[i]=v.getUint32(o+i*4,false);
+      for(let i=16;i<64;i++)w[i]=(w[i-16]+(rotr(w[i-15],7)^rotr(w[i-15],18)^(w[i-15]>>>3))+w[i-7]+(rotr(w[i-2],17)^rotr(w[i-2],19)^(w[i-2]>>>10)))>>>0;
+      let a=h0,b0=h1,c=h2,d=h3,e=h4,f=h5,g=h6,h=h7;
+      for(let i=0;i<64;i++){
+        const t1=(h+(rotr(e,6)^rotr(e,11)^rotr(e,25))+((e&f)^(~e&g))+K[i]+w[i])>>>0;
+        const t2=((rotr(a,2)^rotr(a,13)^rotr(a,22))+((a&b0)^(a&c)^(b0&c)))>>>0;
+        h=g;g=f;f=e;e=(d+t1)>>>0;d=c;c=b0;b0=a;a=(t1+t2)>>>0;
+      }
+      h0=(h0+a)>>>0;h1=(h1+b0)>>>0;h2=(h2+c)>>>0;h3=(h3+d)>>>0;h4=(h4+e)>>>0;h5=(h5+f)>>>0;h6=(h6+g)>>>0;h7=(h7+h)>>>0;
+    }
+    return [h0,h1,h2,h3,h4,h5,h6,h7].map(x=>x.toString(16).padStart(8,'0')).join('');
+  }
+  function verifyPin(pin, stored){
+    const parts=(stored||'').split('$');
+    if(parts.length!==3||parts[0]!=='sha256_v1')return false;
+    return sha256('ic_pin_v1:'+parts[1]+':'+pin.trim().toUpperCase())===parts[2];
+  }
+  const pinForm=document.getElementById('invitePinForm');
+  const pinGate=document.getElementById('pinGate');
+  if(pinForm&&pinGate&&DATA.invitePinHash){
+    pinForm.addEventListener('submit',(e)=>{
+      e.preventDefault();
+      const val=document.getElementById('invitePinInput').value;
+      const err=document.getElementById('invitePinErr');
+      if(verifyPin(val,DATA.invitePinHash)){ pinGate.classList.add('is-hidden'); }
+      else if(err){ err.textContent='Incorrect PIN. Please check with the host.'; }
+    });
+  }
+  document.querySelectorAll('.ev-pin-form').forEach((f)=>{
+    f.addEventListener('click',(e)=>e.stopPropagation());
+    f.addEventListener('submit',(e)=>{
+      e.preventDefault();e.stopPropagation();
+      const id=f.getAttribute('data-ev-form');
+      const input=f.querySelector('input');
+      const err=document.querySelector('[data-ev-err="'+id+'"]');
+      const expected=DATA.eventPinMap&&DATA.eventPinMap[id];
+      if(expected&&verifyPin(input.value,expected)){
+        const lock=document.querySelector('[data-ev-lock="'+id+'"]');
+        const body=document.querySelector('[data-ev-body="'+id+'"]');
+        if(lock)lock.style.display='none';
+        if(body)body.style.display='block';
+      }else if(err){
+        err.textContent='Incorrect event PIN';
+      }
+    });
+  });
   const gate = document.getElementById('coverGate');
   const openBtn = document.getElementById('openCoverBtn');
   if (gate && openBtn) {

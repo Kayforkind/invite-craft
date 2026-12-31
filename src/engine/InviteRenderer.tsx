@@ -9,8 +9,11 @@ import {
   Copy,
   ExternalLink,
   Flag,
+  KeyRound,
+  Lock,
   MapPin,
   ShieldCheck,
+  Unlock,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -18,10 +21,14 @@ import {
   ABUSE_REASONS,
   type AbuseReason,
   type AbuseReportInput,
+  type EventItem,
   type InviteConfig,
+  type LockedInviteSummary,
   type RsvpSubmission,
 } from "../../shared/schema";
+import { normalizePin, verifyPinOffline } from "../../shared/pinCrypto";
 import { THEMES } from "../../shared/themes";
+import { InvitePinGate } from "../components/InvitePinGate";
 import { resolveShowcaseUrl } from "../../shared/showcaseCatalog";
 import {
   buildAppleMapsUrl,
@@ -56,6 +63,13 @@ export interface InviteRendererProps {
   shareUrl?: string;
   coverResetKey?: number;
   activeSection?: InviteSectionId;
+  previewPinLock?: boolean;
+  onExitPinPreview?: () => void;
+  onUnlockEvent?: (
+    eventId: string,
+    pin: string
+  ) => Promise<{ ok: boolean; event?: EventItem; error?: string }>;
+  onOpenForgotPin?: () => void;
   onSubmitRsvp?: (payload: RsvpSubmission) => Promise<{ ok: boolean; message: string }>;
   onReportAbuse?: (payload: AbuseReportInput) => Promise<{ ok: boolean; message: string }>;
 }
@@ -95,6 +109,10 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
   shareUrl,
   coverResetKey = 0,
   activeSection,
+  previewPinLock = false,
+  onExitPinPreview,
+  onUnlockEvent,
+  onOpenForgotPin,
   onSubmitRsvp,
   onReportAbuse,
 }) => {
@@ -120,9 +138,21 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
   const [showBurst, setShowBurst] = useState(false);
   const tasselStartY = useRef<number | null>(null);
 
-  // Festivities 3D deck
+  // Festivities 3D deck & Per-Event PIN lock states
   const [activeEventIdx, setActiveEventIdx] = useState(0);
   const deckDragStartX = useRef<number | null>(null);
+  const [studioInviteUnlocked, setStudioInviteUnlocked] = useState(false);
+  const [localUnlockedEventIds, setLocalUnlockedEventIds] = useState<Record<string, boolean>>({});
+  const [eventPinInputs, setEventPinInputs] = useState<Record<string, string>>({});
+  const [eventPinErrors, setEventPinErrors] = useState<Record<string, string>>({});
+  const [eventUnlockBusy, setEventUnlockBusy] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    setStudioInviteUnlocked(false);
+    setLocalUnlockedEventIds({});
+    setEventPinInputs({});
+    setEventPinErrors({});
+  }, [previewPinLock, coverResetKey]);
 
   // Countdown tick
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -497,12 +527,81 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
   const heroBgResolved = resolveShowcaseUrl(config.heroPhotoUrl);
   const highlightBgResolved = resolveShowcaseUrl(config.highlightImageUrl);
 
+  const showStudioPinGate =
+    embedded &&
+    previewPinLock &&
+    config.accessControl.invitePinEnabled &&
+    !studioInviteUnlocked;
+
+  const studioLockedSummary: LockedInviteSummary = {
+    locked: true,
+    slug: "studio-preview",
+    themeId: config.themeId,
+    coverStyle: config.coverStyle,
+    layoutTarget: config.layoutTarget,
+    monogram: config.monogram || "✦",
+    occasion: config.occasion,
+    headline: config.headline,
+    coverSubtitle: config.coverSubtitle,
+    pinHint: config.accessControl.invitePinHint || "",
+    hasRecoveryPassphrase: Boolean(config.accessControl.recoveryPassphrase),
+    recoveryHint: config.accessControl.recoveryHint || "",
+    eventPinCount: config.events.filter((e) => e.pinEnabled).length,
+  };
+
+  const handleEventUnlockAttempt = async (ev: EventItem, e: React.FormEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const entered = (eventPinInputs[ev.id] || "").trim();
+    if (entered.length < 4) {
+      setEventPinErrors((prev) => ({ ...prev, [ev.id]: "Enter 4–12 char PIN" }));
+      return;
+    }
+
+    // 1. Hosted server-side per-event PIN verification
+    if (onUnlockEvent && ev.isLocked) {
+      setEventUnlockBusy((prev) => ({ ...prev, [ev.id]: true }));
+      setEventPinErrors((prev) => ({ ...prev, [ev.id]: "" }));
+      try {
+        const res = await onUnlockEvent(ev.id, entered);
+        if (!res.ok) {
+          setEventPinErrors((prev) => ({
+            ...prev,
+            [ev.id]: res.error || "Incorrect event PIN",
+          }));
+        } else {
+          setLocalUnlockedEventIds((prev) => ({ ...prev, [ev.id]: true }));
+        }
+      } catch {
+        setEventPinErrors((prev) => ({ ...prev, [ev.id]: "Verification failed" }));
+      } finally {
+        setEventUnlockBusy((prev) => ({ ...prev, [ev.id]: false }));
+      }
+      return;
+    }
+
+    // 2. Offline #d= hash or Studio preview PIN verification
+    const matched = ev.pinHash
+      ? verifyPinOffline(entered, ev.pinHash)
+      : normalizePin(entered) === normalizePin(ev.pin);
+
+    if (!matched) {
+      setEventPinErrors((prev) => ({ ...prev, [ev.id]: "Incorrect event PIN" }));
+      return;
+    }
+    setEventPinErrors((prev) => ({ ...prev, [ev.id]: "" }));
+    setLocalUnlockedEventIds((prev) => ({ ...prev, [ev.id]: true }));
+  };
+
   return (
     <div
       className={[
         "ic-stage",
         embedded ? "is-embedded" : "",
-        embedded && config.features.coverReveal && coverState !== "open" ? "is-cover-locked" : "",
+        embedded &&
+        (showStudioPinGate || (config.features.coverReveal && coverState !== "open"))
+          ? "is-cover-locked"
+          : "",
         isDesktopWide ? "is-desktop-wide" : "",
         theme.isDarkBody ? "is-dark-body" : "",
       ]
@@ -511,6 +610,23 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
       style={cssVars}
       data-theme={config.themeId}
     >
+      {/* Studio Interactive PIN Gate Preview */}
+      {showStudioPinGate && (
+        <InvitePinGate
+          summary={studioLockedSummary}
+          embedded
+          studioDemoPin={config.accessControl.invitePin || "4829"}
+          onExitStudioPreview={onExitPinPreview}
+          onUnlock={async (entered) => {
+            const expected = normalizePin(config.accessControl.invitePin || "");
+            if (expected && normalizePin(entered) !== expected) {
+              return { ok: false, error: "Incorrect PIN — check the Studio Preview PIN above." };
+            }
+            setStudioInviteUnlocked(true);
+            return { ok: true };
+          }}
+        />
+      )}
       {/* Floating ambient particles */}
       {config.features.particles && config.particleStyle !== "none" && (
         <div className="ic-particles" aria-hidden="true">
@@ -920,6 +1036,93 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
                   const zIndex = offset === 0 ? 10 : 5;
                   const evImg = resolveShowcaseUrl(ev.imageUrl);
                   const evMapLink = buildEventMapsUrl(ev.venue || config.venueName, config.venueAddress, ev.mapsUrl);
+                  const isCardLocked =
+                    !localUnlockedEventIds[ev.id] &&
+                    (Boolean(ev.isLocked) ||
+                      (embedded && previewPinLock && ev.pinEnabled && Boolean(ev.pin)) ||
+                      (!embedded &&
+                        !onUnlockEvent &&
+                        ev.pinEnabled &&
+                        Boolean(ev.pinHash || ev.pin)));
+
+                  if (isCardLocked) {
+                    return (
+                      <article
+                        key={ev.id}
+                        className="ic-deck-card is-event-locked"
+                        onClick={() => setActiveEventIdx(idx)}
+                        style={{
+                          background: ev.cardBg,
+                          color: ev.cardInk,
+                          transform: `translateX(calc(-50% + ${tx}px)) scale(${scale}) rotate(${rot}deg)`,
+                          opacity: visible ? (offset === 0 ? 1 : 0.78) : 0,
+                          zIndex,
+                          pointerEvents: visible ? "auto" : "none",
+                        }}
+                      >
+                        <div className="ic-event-lock-badge" aria-hidden="true">
+                          <Lock size={19} />
+                        </div>
+                        <div>
+                          <div
+                            className="ic-deck-meta"
+                            style={{ fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em" }}
+                          >
+                            {ev.dateLabel} · PIN REQUIRED
+                          </div>
+                          <h4 className="ic-deck-title">{ev.title}</h4>
+                          <div className="ic-deck-meta">
+                            {ev.pinHint || "Enter this event's private PIN to reveal venue, time & map"}
+                          </div>
+                          {embedded && ev.pin && (
+                            <div
+                              className="ic-deck-meta"
+                              style={{ marginTop: "4px", fontWeight: 700 }}
+                            >
+                              Studio Test PIN: {ev.pin}
+                            </div>
+                          )}
+                        </div>
+                        <form
+                          className="ic-event-pin-form"
+                          onSubmit={(e) => void handleEventUnlockAttempt(ev, e)}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="ic-event-pin-row">
+                            <input
+                              type="password"
+                              inputMode="text"
+                              className="ic-event-pin-input"
+                              placeholder="EVENT PIN"
+                              maxLength={12}
+                              aria-label={`PIN for ${ev.title}`}
+                              value={eventPinInputs[ev.id] || ""}
+                              onChange={(e) => {
+                                const val = e.target.value.replace(/[^A-Za-z0-9]/g, "");
+                                setEventPinInputs((prev) => ({ ...prev, [ev.id]: val }));
+                                if (eventPinErrors[ev.id]) {
+                                  setEventPinErrors((prev) => ({ ...prev, [ev.id]: "" }));
+                                }
+                              }}
+                            />
+                            <button
+                              type="submit"
+                              className="ic-event-pin-btn"
+                              disabled={Boolean(eventUnlockBusy[ev.id])}
+                            >
+                              <Unlock size={12} style={{ display: "inline", verticalAlign: "-1px", marginRight: "3px" }} />
+                              {eventUnlockBusy[ev.id] ? "..." : "Unlock"}
+                            </button>
+                          </div>
+                          {eventPinErrors[ev.id] && (
+                            <div className="ic-event-pin-err" role="alert">
+                              {eventPinErrors[ev.id]}
+                            </div>
+                          )}
+                        </form>
+                      </article>
+                    );
+                  }
 
                   return (
                     <article
@@ -935,6 +1138,12 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
                         pointerEvents: visible ? "auto" : "none",
                       }}
                     >
+                      {embedded && ev.pinEnabled && (
+                        <span className="ic-event-pin-chip" title="Guests must enter this PIN to view this event">
+                          <Lock size={10} />
+                          PIN: {ev.pin || "ON"}
+                        </span>
+                      )}
                       {evImg ? (
                         <div className="ic-deck-photo-wrap">
                           <img src={evImg} alt={ev.title} loading="lazy" />
@@ -1293,6 +1502,19 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
                 <div className="ic-trust-row">
                   <ShieldCheck size={13} />
                   <span>User-created invitation · Verified map links only</span>
+                  {onOpenForgotPin && (
+                    <>
+                      <span>·</span>
+                      <button
+                        type="button"
+                        className="ic-report-link"
+                        onClick={onOpenForgotPin}
+                      >
+                        <KeyRound size={11} style={{ display: "inline", verticalAlign: "-1px", marginRight: "3px" }} />
+                        Host? Reset PINs
+                      </button>
+                    </>
+                  )}
                   {onReportAbuse && (
                     <>
                       <span>·</span>

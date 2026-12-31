@@ -15,7 +15,8 @@
 
 Viral interactive invitations shouldn't require pasting brittle prompts into an LLM and figuring out how to host raw HTML files. **InviteCraft** gives anyone—on a cell phone or laptop—a studio to craft bespoke, tactile invitations in under two minutes:
 
-- **12 Ready-to-Use Interactive Examples & Curated WebP Art Gallery:** Weddings (Jaipur Royal Palace, Lake Como Villa, Udaipur Destination Shaadi), Nikah & Walima, Big Sur Engagement, 25th Tuscan Vineyard Anniversary, Conservatory Baby Shower, Diwali & Eid Festival of Lights, Rose Garden 40th Birthday, Manhattan 30th Gala, Class of 2027 Graduation, and Founders Gala — with 12 built-in magazine-grade WebP art plates ready to swap into any hero, event card, story photo, or highlight banner.
+- **28 Ready-to-Use Religious, Cultural & Global Event Examples + 24 Curated WebP Artworks:** Starting with **Christian** (Cathedral Wedding, Baptism & Christening, Christmas Eve Candlelight), **Judaism** (Jewish Chuppah Wedding, Bar/Bat Mitzvah Gala, Shabbat & Hanukkah Feast), **Islam** (Nikah & Walima, Eid Mubarak Courtyard Feast, Ramadan Iftar & Aqiqah), and **Other Religions** (Hindu Royal Wedding, Diwali & Griha Pravesh Puja, Sikh Anand Karaj, Buddhist Blessing & Zen Tea, Interfaith Unity & Nowruz) — plus Weddings & Family (Lake Como, Chinese Tea Ceremony, Engagement, 25th Anniversary, Housewarming), Parties & Milestones (Baby Shower, Quinceañera, 30th/40th Birthdays, Graduation), and Corporate & Community (Founders Summit, Charity Art Gala, Retirement Tribute, Celebration of Life Memorial).
+- **Invitation PIN Gate, Per-Event PINs & Creator Forgot-PIN Recovery:** Protect the entire invitation behind a server-redacted PIN lock (so venue, Google Maps, photos, and RSVPs stay hidden until guests enter the PIN) AND set an individual PIN on **every event** (e.g., private ceremony vs. open banquet). If a creator ever forgets a PIN, they can authenticate with their **Host Manage Key** or **Creator Recovery Passphrase** right from the Studio or guest lock screen to generate brand-new PINs and immediately revoke old sessions.
 - **Guided 6-Page Customizer (Every Page Customizable):** Walk step-by-step through Cover & Colors → Hero & Backdrop Art → Save the Date, Live Countdown Timer & Calendar Reminders → Per-Event Photos, Dress Codes & Per-Event Google Maps → Photo Story & Highlight Gala → Live Interactive Google Maps Embed & RSVP.
 - **Built-In Calendar Alerts (No Spammy SMS Needed):** Live countdown timer paired with **Google Calendar**, **Outlook Web**, and **Apple / Outlook `.ics`** exports containing built-in 24-hour & 2-hour `VALARM` phone notifications.
 - **Anti-Phishing & Abuse Shield (`SECURITY.md`):** Strict map-provider URL allowlist (Google/Apple/OSM/Waze only — blocks phishing redirects), third-party tracking-pixel block, brand-impersonation slug & phishing copy filter, `noindex, nofollow` SEO protection, SHA-256 host tokens (zero IDOR), and community **Report suspicious invite** with automatic quarantine.
@@ -44,6 +45,8 @@ Deploy clean short links (`/invite/<slug>`), EXIF-stripped R2 WebP photo storage
 wrangler d1 create navigators-invites-db
 # Update database_id in wrangler.jsonc
 wrangler d1 execute navigators-invites-db --remote --file=migrations/0001_init.sql
+wrangler d1 execute navigators-invites-db --remote --file=migrations/0002_security_abuse.sql
+wrangler d1 execute navigators-invites-db --remote --file=migrations/0003_pin_access_control.sql
 npm run cf:deploy
 ```
 

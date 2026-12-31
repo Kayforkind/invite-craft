@@ -1,14 +1,23 @@
-import React, { useEffect, useState } from "react";
+import React, { Suspense, lazy, useEffect, useState } from "react";
 import {
   inviteConfigSchema,
   type AbuseReportInput,
+  type EventItem,
   type InviteConfig,
+  type LockedInviteSummary,
   type RsvpSubmission,
 } from "../shared/schema";
+import { verifyPinOffline } from "../shared/pinCrypto";
 import { decodeConfigFromHash } from "../shared/urlCodec";
+import { ForgotPinModal } from "./components/ForgotPinModal";
+import { InvitePinGate } from "./components/InvitePinGate";
 import { InviteRenderer } from "./engine/InviteRenderer";
-import { StudioApp } from "./studio/StudioApp";
 import { apiUrl } from "./lib/apiBase";
+import "./styles/invite.css";
+
+const StudioApp = lazy(() =>
+  import("./studio/StudioApp").then((m) => ({ default: m.StudioApp }))
+);
 
 declare global {
   interface Window {
@@ -16,6 +25,7 @@ declare global {
       slug: string;
       config: InviteConfig;
     };
+    __INVITE_LOCKED__?: LockedInviteSummary;
   }
 }
 
@@ -23,6 +33,25 @@ interface RouteState {
   mode: "studio" | "guest-hosted" | "guest-hash";
   slug?: string;
   initialConfig?: InviteConfig;
+  initialLocked?: LockedInviteSummary;
+}
+
+function buildOfflineLockedSummary(config: InviteConfig): LockedInviteSummary {
+  return {
+    locked: true,
+    slug: "offline-invite",
+    themeId: config.themeId,
+    coverStyle: config.coverStyle,
+    layoutTarget: config.layoutTarget,
+    monogram: config.monogram || "✦",
+    occasion: config.occasion,
+    headline: config.headline,
+    coverSubtitle: config.coverSubtitle,
+    pinHint: config.accessControl.invitePinHint || "",
+    hasRecoveryPassphrase: false,
+    recoveryHint: "",
+    eventPinCount: config.events.filter((e) => e.pinEnabled && (e.pinHash || e.pin)).length,
+  };
 }
 
 function resolveRoute(): RouteState {
@@ -30,7 +59,16 @@ function resolveRoute(): RouteState {
     return { mode: "studio" };
   }
 
-  // 1. Check Worker SSR bootstrap (0ms First Paint for /invite/<slug>)
+  // 1a. Check Worker SSR PIN-locked state (zero sensitive fields shipped before unlock!)
+  if (window.__INVITE_LOCKED__?.locked && window.__INVITE_LOCKED__.slug) {
+    return {
+      mode: "guest-hosted",
+      slug: window.__INVITE_LOCKED__.slug,
+      initialLocked: window.__INVITE_LOCKED__,
+    };
+  }
+
+  // 1b. Check Worker SSR open bootstrap (0ms First Paint for /invite/<slug>)
   if (window.__INVITE_BOOTSTRAP__?.slug && window.__INVITE_BOOTSTRAP__.config) {
     const parsed = inviteConfigSchema.safeParse(window.__INVITE_BOOTSTRAP__.config);
     if (parsed.success) {
@@ -71,27 +109,54 @@ function resolveRoute(): RouteState {
 export const App: React.FC = () => {
   const [route] = useState<RouteState>(resolveRoute);
   const [guestConfig, setGuestConfig] = useState<InviteConfig | null>(route.initialConfig ?? null);
+  const [lockedSummary, setLockedSummary] = useState<LockedInviteSummary | null>(
+    route.initialLocked ?? null
+  );
+  const [offlineUnlocked, setOfflineUnlocked] = useState<boolean>(false);
+  const [unlockToken, setUnlockToken] = useState<string>("");
+  const [forgotModalOpen, setForgotModalOpen] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(
-    route.mode === "guest-hosted" && !route.initialConfig
+    route.mode === "guest-hosted" && !route.initialConfig && !route.initialLocked
   );
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (route.mode !== "guest-hosted" || !route.slug || route.initialConfig) return;
+    if (route.mode !== "guest-hosted" || !route.slug || route.initialConfig || route.initialLocked) {
+      return;
+    }
     let cancelled = false;
     setLoading(true);
     fetch(apiUrl(`/invites/${encodeURIComponent(route.slug)}`))
       .then(async (res) => {
         if (!res.ok) {
-          throw new Error(res.status === 404 ? "This invitation link could not be found." : "Unable to load invitation.");
+          if (res.status === 451) {
+            throw new Error("This invitation is currently under safety review.");
+          }
+          throw new Error(
+            res.status === 404
+              ? "This invitation link could not be found."
+              : "Unable to load invitation."
+          );
         }
-        const data = (await res.json()) as { config: unknown };
+        const data = (await res.json()) as {
+          locked?: boolean;
+          summary?: LockedInviteSummary;
+          config?: unknown;
+        };
+        if (data.locked && data.summary) {
+          if (!cancelled) {
+            setLockedSummary(data.summary);
+            setError(null);
+          }
+          return;
+        }
         const parsed = inviteConfigSchema.safeParse(data.config);
         if (!parsed.success) {
           throw new Error("Invitation data format was invalid.");
         }
         if (!cancelled) {
           setGuestConfig(parsed.data);
+          setLockedSummary(null);
           setError(null);
         }
       })
@@ -110,7 +175,27 @@ export const App: React.FC = () => {
   }, [route]);
 
   if (route.mode === "studio") {
-    return <StudioApp />;
+    return (
+      <Suspense
+        fallback={
+          <div
+            style={{
+              minHeight: "100vh",
+              display: "grid",
+              placeItems: "center",
+              background: "#f4f6f9",
+              color: "#0f172a",
+              fontFamily: "Inter, system-ui, sans-serif",
+              fontSize: "0.95rem",
+            }}
+          >
+            Loading InviteCraft Studio…
+          </div>
+        }
+      >
+        <StudioApp />
+      </Suspense>
+    );
   }
 
   if (loading) {
@@ -128,6 +213,80 @@ export const App: React.FC = () => {
       >
         Unsealing your invitation…
       </div>
+    );
+  }
+
+  // Hosted PIN-Locked Invitation Gate (Server-side redacted until PIN verified!)
+  if (route.mode === "guest-hosted" && route.slug && lockedSummary && !guestConfig) {
+    const handleHostedUnlock = async (pin: string) => {
+      const res = await fetch(apiUrl(`/invites/${encodeURIComponent(route.slug!)}/unlock`), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin }),
+      });
+      const body = (await res.json().catch(() => ({}))) as {
+        unlocked?: boolean;
+        unlockToken?: string;
+        config?: unknown;
+        error?: string;
+      };
+      if (!res.ok || !body.unlocked || !body.config) {
+        return { ok: false, error: body.error || "Incorrect invitation PIN." };
+      }
+      const parsed = inviteConfigSchema.safeParse(body.config);
+      if (!parsed.success) {
+        return { ok: false, error: "Could not load unlocked invitation." };
+      }
+      setUnlockToken(body.unlockToken || "");
+      setGuestConfig(parsed.data);
+      setLockedSummary(null);
+      return { ok: true };
+    };
+
+    return (
+      <>
+        <InvitePinGate
+          summary={lockedSummary}
+          onUnlock={handleHostedUnlock}
+          onForgotPin={() => setForgotModalOpen(true)}
+        />
+        <ForgotPinModal
+          open={forgotModalOpen}
+          initialSlug={route.slug}
+          recoveryHint={lockedSummary.recoveryHint}
+          onClose={() => setForgotModalOpen(false)}
+          onPinsUpdated={({ invitePinEnabled }) => {
+            if (!invitePinEnabled) {
+              // Reload directly if host removed PIN lock
+              window.location.reload();
+            }
+          }}
+        />
+      </>
+    );
+  }
+
+  // Zero-Backend `#d=` Offline Hash PIN Gate
+  if (
+    route.mode === "guest-hash" &&
+    guestConfig &&
+    guestConfig.accessControl.invitePinEnabled &&
+    guestConfig.accessControl.invitePinHash &&
+    !offlineUnlocked
+  ) {
+    const offlineSummary = buildOfflineLockedSummary(guestConfig);
+    return (
+      <InvitePinGate
+        summary={offlineSummary}
+        onUnlock={async (pin) => {
+          const ok = verifyPinOffline(pin, guestConfig.accessControl.invitePinHash);
+          if (!ok) {
+            return { ok: false, error: "Incorrect invitation PIN." };
+          }
+          setOfflineUnlocked(true);
+          return { ok: true };
+        }}
+      />
     );
   }
 
@@ -169,12 +328,58 @@ export const App: React.FC = () => {
     );
   }
 
+  const handleUnlockHostedEvent =
+    route.mode === "guest-hosted" && route.slug
+      ? async (
+          eventId: string,
+          pin: string
+        ): Promise<{ ok: boolean; event?: EventItem; error?: string }> => {
+          const headers: Record<string, string> = { "Content-Type": "application/json" };
+          if (unlockToken) {
+            headers["X-Unlock-Token"] = unlockToken;
+          }
+          const res = await fetch(
+            apiUrl(
+              `/invites/${encodeURIComponent(route.slug!)}/events/${encodeURIComponent(eventId)}/unlock`
+            ),
+            {
+              method: "POST",
+              headers,
+              body: JSON.stringify({ pin }),
+            }
+          );
+          const body = (await res.json().catch(() => ({}))) as {
+            unlocked?: boolean;
+            event?: EventItem;
+            error?: string;
+          };
+          if (!res.ok || !body.unlocked || !body.event) {
+            return { ok: false, error: body.error || "Incorrect event PIN." };
+          }
+          setGuestConfig((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  events: prev.events.map((ev) =>
+                    ev.id === eventId ? { ...body.event!, isLocked: false } : ev
+                  ),
+                }
+              : prev
+          );
+          return { ok: true, event: body.event };
+        }
+      : undefined;
+
   const handleHostedRsvp =
     route.mode === "guest-hosted" && route.slug
       ? async (payload: RsvpSubmission) => {
+          const headers: Record<string, string> = { "Content-Type": "application/json" };
+          if (unlockToken) {
+            headers["X-Unlock-Token"] = unlockToken;
+          }
           const res = await fetch(apiUrl(`/invites/${encodeURIComponent(route.slug!)}/rsvp`), {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers,
             body: JSON.stringify(payload),
           });
           const body = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
@@ -213,11 +418,23 @@ export const App: React.FC = () => {
       : undefined;
 
   return (
-    <InviteRenderer
-      config={guestConfig}
-      shareUrl={typeof window !== "undefined" ? window.location.href : undefined}
-      onSubmitRsvp={handleHostedRsvp}
-      onReportAbuse={handleReportAbuse}
-    />
+    <>
+      <InviteRenderer
+        config={guestConfig}
+        shareUrl={typeof window !== "undefined" ? window.location.href : undefined}
+        onUnlockEvent={handleUnlockHostedEvent}
+        onSubmitRsvp={handleHostedRsvp}
+        onReportAbuse={handleReportAbuse}
+        onOpenForgotPin={route.mode === "guest-hosted" ? () => setForgotModalOpen(true) : undefined}
+      />
+      {route.mode === "guest-hosted" && route.slug && (
+        <ForgotPinModal
+          open={forgotModalOpen}
+          initialSlug={route.slug}
+          recoveryHint={guestConfig.accessControl.recoveryHint}
+          onClose={() => setForgotModalOpen(false)}
+        />
+      )}
+    </>
   );
 };

@@ -205,6 +205,8 @@ export function auditInviteContent(config: InviteConfig, requestedSlug?: string)
     ["Highlight Title", config.highlightTitle],
     ["Highlight Details", config.highlightDetails],
     ["RSVP Prompt", config.rsvpPrompt],
+    ["Invitation PIN Hint", config.accessControl?.invitePinHint ?? ""],
+    ["Recovery Hint", config.accessControl?.recoveryHint ?? ""],
   ];
 
   for (const [label, value] of textFields) {
@@ -212,7 +214,14 @@ export function auditInviteContent(config: InviteConfig, requestedSlug?: string)
   }
 
   for (const ev of config.events) {
-    setCat(scanText(`Event "${ev.title}"`, `${ev.title} ${ev.venue} ${ev.dressCode}`, false, reasons));
+    setCat(
+      scanText(
+        `Event "${ev.title}"`,
+        `${ev.title} ${ev.venue} ${ev.dressCode} ${ev.pinHint ?? ""}`,
+        false,
+        reasons
+      )
+    );
   }
   for (const photo of config.storyPhotos) {
     setCat(scanText("Photo Caption", `${photo.caption} ${photo.subtitle}`, false, reasons));

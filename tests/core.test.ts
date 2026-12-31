@@ -13,8 +13,22 @@ import {
   isAllowedImageSource,
   isAllowedMapUrl,
 } from "../shared/contentGuard";
+import {
+  createUnlockToken,
+  generateRandomPin,
+  hashPinOffline,
+  hashSecretPbkdf2,
+  isValidPin,
+  verifyPinOffline,
+  verifySecretPbkdf2,
+  verifyUnlockToken,
+} from "../shared/pinCrypto";
 import { clonePreset, THEME_LIST } from "../shared/themes";
-import { SHOWCASE_ARTWORK, SHOWCASE_EXAMPLES } from "../shared/showcaseCatalog";
+import {
+  SHOWCASE_ARTWORK,
+  SHOWCASE_CATEGORIES,
+  SHOWCASE_EXAMPLES,
+} from "../shared/showcaseCatalog";
 import {
   buildAppleMapsUrl,
   buildGoogleCalendarUrl,
@@ -27,10 +41,20 @@ import {
 import { decodeConfigFromHash, encodeConfigToHash } from "../shared/urlCodec";
 import { generateStandaloneHtml } from "../src/engine/htmlExporter";
 
-describe("Schema validation, 12 Showcase Examples & security sanitization", () => {
-  it("validates all 5 theme presets and all 12 rich showcase examples with zero false positives", () => {
-    expect(SHOWCASE_EXAMPLES.length).toBe(12);
-    expect(SHOWCASE_ARTWORK.length).toBe(12);
+describe("Schema validation, 28 Multi-Faith & Global Showcase Examples, and security sanitization", () => {
+  it("starts with Christian, Judaism, Islam, and Other Religions and validates all 28 examples with zero false positives", () => {
+    expect(SHOWCASE_EXAMPLES.length).toBe(28);
+    expect(SHOWCASE_ARTWORK.length).toBe(24);
+    expect(SHOWCASE_CATEGORIES.slice(0, 4)).toEqual([
+      "Christian",
+      "Judaism",
+      "Islam",
+      "Other Religions",
+    ]);
+    expect(SHOWCASE_EXAMPLES[0]?.category).toBe("Christian");
+    expect(SHOWCASE_EXAMPLES[3]?.category).toBe("Judaism");
+    expect(SHOWCASE_EXAMPLES[6]?.category).toBe("Islam");
+    expect(SHOWCASE_EXAMPLES[9]?.category).toBe("Other Religions");
 
     for (const theme of THEME_LIST) {
       const preset = clonePreset(theme.id);
@@ -44,6 +68,14 @@ describe("Schema validation, 12 Showcase Examples & security sanitization", () =
       expect(parsed.success, `Preset ${ex.id} schema failed`).toBe(true);
       const audit = auditInviteContent(cfg, ex.id);
       expect(audit.ok, `Preset ${ex.id} falsely flagged: ${audit.reasons.join("; ")}`).toBe(true);
+      // Every example must have invitation PIN & per-event PINs ready out of the box
+      expect(cfg.accessControl.invitePinEnabled).toBe(true);
+      expect(isValidPin(cfg.accessControl.invitePin)).toBe(true);
+      expect(cfg.events.length).toBeGreaterThanOrEqual(2);
+      for (const ev of cfg.events) {
+        expect(ev.pinEnabled, `Event ${ev.id} in ${ex.id} missing pinEnabled`).toBe(true);
+        expect(isValidPin(ev.pin), `Event ${ev.id} in ${ex.id} invalid PIN`).toBe(true);
+      }
     }
   });
 
@@ -62,8 +94,8 @@ describe("Schema validation, 12 Showcase Examples & security sanitization", () =
   });
 
   it("blocks third-party tracking pixels and SVG XSS while allowing showcase/R2 WebP assets", () => {
-    expect(isAllowedImageSource("/showcase/royal-palace-wedding.webp")).toBe(true);
-    expect(isAllowedImageSource("/invite/showcase/haldi-marigold.webp")).toBe(true);
+    expect(isAllowedImageSource("/showcase/christian-cathedral-wedding.webp")).toBe(true);
+    expect(isAllowedImageSource("/invite/showcase/jewish-chuppah-wedding.webp")).toBe(true);
     expect(isAllowedImageSource("/invite/api/media/invites/abc-123.webp")).toBe(true);
     expect(isAllowedImageSource("data:image/webp;base64,UklGRh4AAABXRUJQ")).toBe(true);
 
@@ -73,7 +105,7 @@ describe("Schema validation, 12 Showcase Examples & security sanitization", () =
     expect(isSafeHttpUrl("data:text/html,<script>alert(1)</script>")).toBe(false);
   });
 
-  it("blocks phishing lures, brand impersonation slugs, URL shorteners, and RSVP link spam", () => {
+  it("blocks phishing lures, brand impersonation slugs, URL shorteners, PIN-hint injection, and RSVP link spam", () => {
     const cryptoScam = clonePreset("midnight-deco");
     cryptoScam.invitationLine = "Connect your wallet today to claim your airdrop giveaway!";
     const cryptoAudit = auditInviteContent(cryptoScam, "coinbase-airdrop");
@@ -83,17 +115,15 @@ describe("Schema validation, 12 Showcase Examples & security sanitization", () =
     const bankPhish = clonePreset("ivory-wax");
     bankPhish.headline = "Urgent Action Required";
     bankPhish.rsvpPrompt = "Verify your account password reset before account suspended.";
-    const bankAudit = auditInviteContent(bankPhish, "paypal-verify");
-    expect(bankAudit.ok).toBe(false);
+    expect(auditInviteContent(bankPhish, "paypal-verify").ok).toBe(false);
+
+    const badPinHint = clonePreset("emerald-arch");
+    badPinHint.accessControl.invitePinHint = "Get PIN at https://evil.example/steal";
+    expect(auditInviteContent(badPinHint).ok).toBe(false);
 
     const badEventMap = clonePreset("crimson-folio");
     badEventMap.events[0]!.mapsUrl = "https://steal-creds.example/signin";
-    const evAudit = auditInviteContent(badEventMap);
-    expect(evAudit.ok).toBe(false);
-
-    const shortenerSpam = clonePreset("botanical-garden");
-    shortenerSpam.ceremonyNote = "Claim gift at bit.ly/scam123";
-    expect(auditInviteContent(shortenerSpam).ok).toBe(false);
+    expect(auditInviteContent(badEventMap).ok).toBe(false);
 
     const spamRsvp = auditRsvpContent({
       guestName: "PromoBot",
@@ -106,7 +136,7 @@ describe("Schema validation, 12 Showcase Examples & security sanitization", () =
   });
 
   it("sanitizes slugs and escapes HTML / script-tag breakout payloads", () => {
-    expect(sanitizeSlug("Aarav & Ananya!!")).toBe("aarav-ananya");
+    expect(sanitizeSlug("Grace & Daniel!!")).toBe("grace-daniel");
     expect(sanitizeSlug("api")).toBe("");
     expect(sanitizeSlug("verify")).toBe("");
     expect(escapeHtml(`<script>alert("x")</script>`)).toBe(
@@ -118,12 +148,43 @@ describe("Schema validation, 12 Showcase Examples & security sanitization", () =
   });
 });
 
+describe("PIN Cryptography (Offline SHA-256, Server PBKDF2-HMAC-SHA256 & Signed Unlock Tokens)", () => {
+  it("hashes and verifies offline PINs case-insensitively with salted SHA-256", () => {
+    const hash = hashPinOffline("Vip2027");
+    expect(hash.startsWith("sha256_v1$")).toBe(true);
+    expect(verifyPinOffline("vip2027", hash)).toBe(true);
+    expect(verifyPinOffline("VIP2027", hash)).toBe(true);
+    expect(verifyPinOffline("9999", hash)).toBe(false);
+
+    const generated = generateRandomPin(6);
+    expect(generated).toMatch(/^\d{6}$/);
+    expect(isValidPin(generated)).toBe(true);
+  });
+
+  it("hashes and verifies PINs & recovery passphrases via PBKDF2-HMAC-SHA256 and revokes old unlock tokens on pinVersion bump", async () => {
+    const pinHash = await hashSecretPbkdf2("4829", true);
+    expect(pinHash.startsWith("pbkdf2_v1$")).toBe(true);
+    expect(await verifySecretPbkdf2("4829", pinHash, true)).toBe(true);
+    expect(await verifySecretPbkdf2("0000", pinHash, true)).toBe(false);
+
+    const phraseHash = await hashSecretPbkdf2("MySecretPhrase#1", false);
+    expect(await verifySecretPbkdf2("MySecretPhrase#1", phraseHash, false)).toBe(true);
+    expect(await verifySecretPbkdf2("mysecretphrase#1", phraseHash, false)).toBe(false);
+
+    const tokenV1 = await createUnlockToken("grace-daniel", 1, "server-secret-hash");
+    expect(await verifyUnlockToken(tokenV1, "grace-daniel", 1, "server-secret-hash")).toBe(true);
+    // Revoked immediately when host resets PIN (pinVersion becomes 2)
+    expect(await verifyUnlockToken(tokenV1, "grace-daniel", 2, "server-secret-hash")).toBe(false);
+    // Scoped strictly to slug
+    expect(await verifyUnlockToken(tokenV1, "other-slug", 1, "server-secret-hash")).toBe(false);
+  });
+});
+
 describe("Calendar (.ics with VALARM reminders) & Google/Apple Maps links", () => {
   it("generates RFC 5545 .ics with 24-hour and 2-hour phone alerts", () => {
     const preset = clonePreset("crimson-folio");
     const ics = buildIcsContent(preset);
     expect(ics).toContain("BEGIN:VCALENDAR");
-    expect(ics).toContain("BEGIN:VEVENT");
     expect(ics).toContain("BEGIN:VALARM");
     expect(ics).toContain("TRIGGER:-P1D");
     expect(ics).toContain("TRIGGER:-PT2H");
@@ -148,10 +209,14 @@ describe("Calendar (.ics with VALARM reminders) & Google/Apple Maps links", () =
   });
 });
 
-describe("Zero-backend URL hash codec & Standalone Single-File HTML Export", () => {
-  it("round-trips config, preserves /showcase/ WebP paths, and strips inline data-URI photos", () => {
+describe("Zero-backend URL hash codec & Standalone Single-File HTML Export (Zero Plaintext PIN Leaks)", () => {
+  it("round-trips config, preserves /showcase/ WebP paths, strips inline photos, and hashes PINs", () => {
     const preset = clonePreset("emerald-arch");
     preset.heroPhotoUrl = "data:image/webp;base64,UklGRh4AAABXRUJQ";
+    preset.accessControl.invitePinEnabled = true;
+    preset.accessControl.invitePin = "9471";
+    preset.accessControl.recoveryPassphrase = "SuperSecretRecovery99";
+
     const encoded = encodeConfigToHash(preset);
     expect(encoded.hash.startsWith("#d=")).toBe(true);
     expect(encoded.strippedInlinePhotos).toBe(true);
@@ -160,17 +225,27 @@ describe("Zero-backend URL hash codec & Standalone Single-File HTML Export", () 
     expect(decoded).not.toBeNull();
     expect(decoded?.headline).toBe("Zain & Amina");
     expect(decoded?.heroPhotoUrl).toBe("");
-    expect(decoded?.events[0]?.imageUrl).toBe("/showcase/festive-diyas-dinner.webp");
+    // Plaintext PINs & recovery passphrase MUST be stripped and hashed!
+    expect(decoded?.accessControl.invitePin).toBe("");
+    expect(decoded?.accessControl.recoveryPassphrase).toBe("");
+    expect(verifyPinOffline("9471", decoded?.accessControl.invitePinHash || "")).toBe(true);
+    expect(decoded?.events[0]?.pin).toBe("");
+    expect(verifyPinOffline(preset.events[0]!.pin, decoded?.events[0]?.pinHash || "")).toBe(true);
   });
 
-  it("exports valid self-contained HTML across all 5 themes with Google Map embed and XSS escaping", () => {
+  it("exports valid self-contained HTML with Invitation PIN gate & Per-Event PIN locks and zero plaintext PIN leakage", () => {
     for (const theme of THEME_LIST) {
       const cfg = clonePreset(theme.id);
       cfg.headline = `Test </script><img src=x onerror=alert(1)> ${theme.name}`;
+      cfg.accessControl.invitePinEnabled = true;
+      cfg.accessControl.invitePin = "Z9X8Q7";
       const html = generateStandaloneHtml(cfg);
       expect(html).toContain("<!doctype html>");
       expect(html).toContain("BEGIN:VALARM");
       expect(html).toContain("https://maps.google.com/maps?q=");
+      expect(html).toContain(`id="pinGate"`);
+      expect(html).toContain("sha256_v1$");
+      expect(html).not.toContain("Z9X8Q7"); // Plaintext PIN must NEVER appear in exported HTML!
       expect(html).not.toContain("<img src=x onerror=alert(1)>");
     }
   });

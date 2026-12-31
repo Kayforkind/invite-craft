@@ -1,4 +1,5 @@
 import LZString from "lz-string";
+import { hashPinOffline, isValidPin } from "./pinCrypto";
 import { inviteConfigSchema, type InviteConfig } from "./schema";
 
 export interface EncodeHashResult {
@@ -9,7 +10,9 @@ export interface EncodeHashResult {
 
 /**
  * Encodes an InviteConfig into a compact URL hash (#d=...) for zero-backend sharing.
- * Strips inline base64 data-URI images automatically while preserving lightweight /showcase/*.webp paths.
+ * - Strips inline base64 data-URI images while preserving lightweight /showcase/*.webp paths.
+ * - NEVER embeds plaintext PINs or creator recovery passphrases in the URL hash;
+ *   converts active PINs into salted SHA-256 verification hashes for offline unlocking.
  */
 export function encodeConfigToHash(config: InviteConfig): EncodeHashResult {
   let strippedInlinePhotos = false;
@@ -21,14 +24,41 @@ export function encodeConfigToHash(config: InviteConfig): EncodeHashResult {
     return url;
   };
 
+  const invitePinHash =
+    config.accessControl.invitePinEnabled && isValidPin(config.accessControl.invitePin)
+      ? hashPinOffline(config.accessControl.invitePin)
+      : config.accessControl.invitePinEnabled
+      ? config.accessControl.invitePinHash
+      : "";
+
   const compact: InviteConfig = {
     ...config,
     heroPhotoUrl: stripInline(config.heroPhotoUrl),
     highlightImageUrl: stripInline(config.highlightImageUrl),
-    events: config.events.map((ev) => ({
-      ...ev,
-      imageUrl: stripInline(ev.imageUrl),
-    })),
+    accessControl: {
+      invitePinEnabled: config.accessControl.invitePinEnabled && Boolean(invitePinHash),
+      invitePin: "",
+      invitePinHash,
+      invitePinHint: config.accessControl.invitePinHint,
+      recoveryPassphrase: "",
+      recoveryHint: "",
+    },
+    events: config.events.map((ev) => {
+      const evHash =
+        ev.pinEnabled && isValidPin(ev.pin)
+          ? hashPinOffline(ev.pin)
+          : ev.pinEnabled
+          ? ev.pinHash
+          : "";
+      return {
+        ...ev,
+        imageUrl: stripInline(ev.imageUrl),
+        pinEnabled: ev.pinEnabled && Boolean(evHash),
+        pin: "",
+        pinHash: evHash,
+        isLocked: ev.pinEnabled && Boolean(evHash) ? true : undefined,
+      };
+    }),
     storyPhotos: config.storyPhotos.map((p) => ({
       ...p,
       imageUrl: stripInline(p.imageUrl),

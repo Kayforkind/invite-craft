@@ -67,6 +67,8 @@ export const EVENT_ICONS = [
 ] as const;
 export type EventIcon = (typeof EVENT_ICONS)[number];
 
+export const PIN_CODE_RE = /^[A-Za-z0-9]{4,12}$/;
+
 export const ABUSE_REASONS = [
   "phishing",
   "impersonation",
@@ -108,6 +110,14 @@ const safeImageUrlSchema = z
     "Only built-in gallery artwork, hosted EXIF-stripped WebP uploads, or compact WebP/JPEG/PNG data URIs are allowed"
   );
 
+const optionalPinSchema = z
+  .string()
+  .max(12)
+  .refine(
+    (v) => v === "" || PIN_CODE_RE.test(v.trim()),
+    "PIN must be 4–12 letters or numbers"
+  );
+
 export const eventItemSchema = z.object({
   id: z.string().min(1).max(40),
   title: z.string().min(1).max(60),
@@ -121,9 +131,34 @@ export const eventItemSchema = z.object({
   cardBg: z.string().regex(HEX_COLOR_RE).default("#FEF3C7"),
   cardInk: z.string().regex(HEX_COLOR_RE).default("#422006"),
   icon: z.enum(EVENT_ICONS).default("sparkles"),
+  pinEnabled: z.boolean().default(true),
+  pin: optionalPinSchema.default(""),
+  pinHash: z.string().max(140).default(""),
+  pinHint: z.string().max(80).default(""),
+  isLocked: z.boolean().optional(),
 });
 
 export type EventItem = z.infer<typeof eventItemSchema>;
+
+export const DEFAULT_ACCESS_CONTROL = {
+  invitePinEnabled: true,
+  invitePin: "4829",
+  invitePinHash: "",
+  invitePinHint: "Ask the host for your invitation PIN",
+  recoveryPassphrase: "",
+  recoveryHint: "",
+} as const;
+
+export const accessControlSchema = z.object({
+  invitePinEnabled: z.boolean().default(false),
+  invitePin: optionalPinSchema.default(""),
+  invitePinHash: z.string().max(140).default(""),
+  invitePinHint: z.string().max(100).default(""),
+  recoveryPassphrase: z.string().max(80).default(""),
+  recoveryHint: z.string().max(80).default(""),
+});
+
+export type AccessControlConfig = z.infer<typeof accessControlSchema>;
 
 export const storyPhotoSchema = z.object({
   id: z.string().min(1).max(40),
@@ -235,10 +270,84 @@ export const inviteConfigSchema = z.object({
   rsvpDeadline: z.string().max(60).default(""),
   rsvpEmailFallback: z.string().max(120).default(""),
 
+  // Access Control (Master Invitation PIN + Creator Forgot-PIN Recovery)
+  accessControl: accessControlSchema.default(() => ({
+    invitePinEnabled: false,
+    invitePin: "",
+    invitePinHash: "",
+    invitePinHint: "",
+    recoveryPassphrase: "",
+    recoveryHint: "",
+  })),
+
   features: inviteFeaturesSchema.default(() => ({ ...DEFAULT_FEATURES })),
 });
 
 export type InviteConfig = z.infer<typeof inviteConfigSchema>;
+
+export const unlockPinSchema = z.object({
+  pin: z.string().trim().min(4, "Enter at least 4 characters").max(12),
+});
+
+export type UnlockPinInput = z.infer<typeof unlockPinSchema>;
+
+export const hostVerifySchema = z.object({
+  recoveryPassphrase: z.string().trim().max(80).optional(),
+});
+
+export const resetEventPinItemSchema = z.object({
+  eventId: z.string().min(1).max(40),
+  pinEnabled: z.boolean(),
+  newPin: optionalPinSchema.optional(),
+  pinHint: z.string().max(80).optional(),
+});
+
+export const resetPinsSchema = z.object({
+  recoveryPassphrase: z.string().trim().max(80).optional(),
+  invitePinEnabled: z.boolean().optional(),
+  newInvitePin: optionalPinSchema.optional(),
+  newInvitePinHint: z.string().max(100).optional(),
+  newRecoveryPassphrase: z.string().trim().max(80).optional(),
+  newRecoveryHint: z.string().max(80).optional(),
+  eventPins: z.array(resetEventPinItemSchema).max(12).optional(),
+  rotateManageToken: z.boolean().optional(),
+});
+
+export type ResetPinsInput = z.infer<typeof resetPinsSchema>;
+
+export interface LockedInviteSummary {
+  locked: true;
+  slug: string;
+  themeId: ThemeId;
+  coverStyle: CoverStyle;
+  layoutTarget: LayoutTarget;
+  monogram: string;
+  occasion: string;
+  headline: string;
+  coverSubtitle: string;
+  pinHint: string;
+  hasRecoveryPassphrase: boolean;
+  recoveryHint: string;
+  eventPinCount: number;
+}
+
+export interface HostPinOverview {
+  slug: string;
+  headline: string;
+  occasion: string;
+  invitePinEnabled: boolean;
+  invitePinHint: string;
+  hasRecoveryPassphrase: boolean;
+  recoveryHint: string;
+  pinVersion: number;
+  events: Array<{
+    id: string;
+    title: string;
+    dateLabel: string;
+    pinEnabled: boolean;
+    pinHint: string;
+  }>;
+}
 
 export const rsvpSubmissionSchema = z.object({
   guestName: z.string().trim().min(1, "Please enter your name").max(80),
