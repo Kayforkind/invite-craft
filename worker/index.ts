@@ -1,5 +1,6 @@
 import type { D1Database, Fetcher, R2Bucket } from "@cloudflare/workers-types";
 import {
+  abuseReportSchema,
   escapeHtml,
   escapeJsonForHtmlScript,
   inviteConfigSchema,
@@ -8,6 +9,7 @@ import {
   sanitizeSlug,
   type InviteConfig,
 } from "../shared/schema";
+import { auditInviteContent, auditRsvpContent } from "../shared/contentGuard";
 import { THEMES } from "../shared/themes";
 import { formatReadableDateParts } from "../shared/calendar";
 
@@ -21,6 +23,20 @@ export interface Env {
 const MAX_UPLOAD_BYTES = 350_000; // 350 KB WebP cap
 const MAX_CONFIG_BYTES = 480_000;
 const RATE_WINDOW_SEC = 3600;
+const AUTO_QUARANTINE_THRESHOLD = 3;
+
+const CSP_POLICY = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' data: blob:",
+  "frame-src https://maps.google.com https://www.google.com",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "frame-ancestors 'self'",
+].join("; ");
 
 const SECURITY_HEADERS: Record<string, string> = {
   "X-Content-Type-Options": "nosniff",
@@ -28,6 +44,10 @@ const SECURITY_HEADERS: Record<string, string> = {
   "Referrer-Policy": "strict-origin-when-cross-origin",
   "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
 };
+
+function logSecurityEvent(event: string, payload: Record<string, unknown>): void {
+  console.log(JSON.stringify({ level: "security", event, ts: new Date().toISOString(), ...payload }));
+}
 
 function jsonResponse(data: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(data), {
@@ -122,14 +142,14 @@ async function checkRateLimit(
 function isWebpMagic(bytes: Uint8Array): boolean {
   if (bytes.length < 12) return false;
   return (
-    bytes[0] === 0x52 && // R
-    bytes[1] === 0x49 && // I
-    bytes[2] === 0x46 && // F
-    bytes[3] === 0x46 && // F
-    bytes[8] === 0x57 && // W
-    bytes[9] === 0x45 && // E
-    bytes[10] === 0x42 && // B
-    bytes[11] === 0x50 // P
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
   );
 }
 
@@ -160,6 +180,26 @@ function buildOgSvg(config: InviteConfig): string {
   <text x="600" y="492" text-anchor="middle" fill="${escapeHtml(ink)}" font-family="Inter, system-ui, sans-serif" font-size="18" font-weight="600" letter-spacing="3">TAP TO OPEN INVITE</text>
   <text x="600" y="556" text-anchor="middle" fill="${escapeHtml(ink)}" fill-opacity="0.6" font-family="Inter, system-ui, sans-serif" font-size="15">Crafted with InviteCraft · NavigatorsLab</text>
 </svg>`;
+}
+
+function buildQuarantinedHtml(slug: string): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex, nofollow" />
+<title>Invitation Under Safety Review · NavigatorsLab</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#f8fafc;color:#0f172a;font-family:system-ui,-apple-system,sans-serif}.box{max-width:460px;background:#fff;border:1px solid rgba(15,23,42,.12);border-radius:18px;padding:28px;text-align:center;box-shadow:0 16px 40px rgba(15,23,42,.08)}h1{margin:0 0 10px;font-size:1.3rem}p{margin:0 0 18px;color:#475569;font-size:.92rem;line-height:1.5}a{display:inline-block;padding:10px 18px;border-radius:10px;background:#0f172a;color:#fff;text-decoration:none;font-weight:600;font-size:.85rem}</style>
+</head>
+<body>
+<div class="box">
+  <h1>Invitation Under Safety Review</h1>
+  <p>The link <code>/invite/${escapeHtml(slug)}</code> has been temporarily quarantined by NavigatorsLab's automated anti-phishing &amp; community safety shield.</p>
+  <a href="/invite/">Create a Verified Invitation →</a>
+</div>
+</body>
+</html>`;
 }
 
 function getBaseShareOrigin(request: Request, env: Env): string {
@@ -197,7 +237,7 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
   if (apiPath === "/api/health" && method === "GET") {
     try {
       await env.INVITES_DB.prepare("SELECT 1").first();
-      return jsonResponse({ ok: true, service: "invite-craft", db: "ok" });
+      return jsonResponse({ ok: true, service: "invite-craft", db: "ok", securityShield: "active" });
     } catch {
       return jsonResponse({ ok: false, service: "invite-craft", db: "error" }, 503);
     }
@@ -218,6 +258,7 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
       return jsonResponse({ error: "Image must be a WebP file under 350 KB." }, 413);
     }
     if (!isWebpMagic(body)) {
+      logSecurityEvent("upload_rejected_bad_magic", { bytes: body.byteLength });
       return jsonResponse({ error: "Only valid WebP images are accepted." }, 400);
     }
 
@@ -258,10 +299,12 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
   // 4. Dynamic OG Social Preview Card SVG
   const ogMatch = /^\/api\/og\/([a-z0-9-]{3,48})\.svg$/.exec(apiPath);
   if (ogMatch?.[1] && method === "GET") {
-    const row = await env.INVITES_DB.prepare("SELECT config_json FROM invites WHERE slug = ?1")
+    const row = await env.INVITES_DB.prepare(
+      "SELECT config_json, status FROM invites WHERE slug = ?1"
+    )
       .bind(ogMatch[1])
-      .first<{ config_json: string }>();
-    if (!row) {
+      .first<{ config_json: string; status?: string }>();
+    if (!row || row.status === "quarantined") {
       return new Response("Not found", { status: 404, headers: SECURITY_HEADERS });
     }
     const parsed = inviteConfigSchema.safeParse(JSON.parse(row.config_json));
@@ -278,11 +321,11 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
     });
   }
 
-  // 5. Publish new hosted invitation
+  // 5. Publish new hosted invitation (strict anti-phishing & rate-limit gate)
   if (apiPath === "/api/invites" && method === "POST") {
-    const allowed = await checkRateLimit(env.INVITES_DB, "publish", getClientIp(request), 20);
+    const allowed = await checkRateLimit(env.INVITES_DB, "publish", getClientIp(request), 8);
     if (!allowed) {
-      return jsonResponse({ error: "Too many invites created recently. Try again shortly." }, 429);
+      return jsonResponse({ error: "Publish limit reached (8 invites/hour). Please try again later." }, 429);
     }
 
     const rawText = await request.text();
@@ -306,14 +349,32 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
     }
 
     const { config, slug: desiredSlug } = result.data;
+    const candidateSlug = sanitizeSlug(desiredSlug || "") || sanitizeSlug(config.headline);
+    const audit = auditInviteContent(config, candidateSlug || desiredSlug);
+    if (!audit.ok) {
+      logSecurityEvent("invite_publish_blocked", {
+        category: audit.category,
+        riskScore: audit.riskScore,
+        slug: candidateSlug,
+      });
+      return jsonResponse(
+        {
+          error: "Blocked by InviteCraft Anti-Phishing & Safety Filter.",
+          category: audit.category,
+          reasons: audit.reasons,
+        },
+        400
+      );
+    }
+
     const slug = await resolveUniqueSlug(env.INVITES_DB, desiredSlug, config.headline);
     const manageToken = randomBase64Url(24);
     const manageTokenHash = await sha256Hex(manageToken);
     const now = new Date().toISOString();
 
     await env.INVITES_DB.prepare(
-      `INSERT INTO invites (slug, manage_token_hash, title, occasion, theme_id, event_date, config_json, views, created_at, updated_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8, ?8)`
+      `INSERT INTO invites (slug, manage_token_hash, title, occasion, theme_id, event_date, config_json, views, status, created_at, updated_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, 'active', ?8, ?8)`
     )
       .bind(
         slug,
@@ -340,28 +401,32 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
     );
   }
 
-  // 6. Invite item routes: /api/invites/:slug, /api/invites/:slug/rsvp, /api/invites/:slug/rsvps
-  const inviteMatch = /^\/api\/invites\/([a-z0-9-]{3,48})(?:\/(rsvp|rsvps))?$/.exec(apiPath);
+  // 6. Invite item routes: /api/invites/:slug, /rsvp, /rsvps, /report
+  const inviteMatch = /^\/api\/invites\/([a-z0-9-]{3,48})(?:\/(rsvp|rsvps|report))?$/.exec(apiPath);
   if (inviteMatch?.[1]) {
     const slug = inviteMatch[1];
     const subAction = inviteMatch[2];
 
-    // 6a. GET /api/invites/:slug (Public guest read — never exposes manage_token_hash)
+    // 6a. GET /api/invites/:slug (Public guest read — blocks quarantined, never leaks token hash)
     if (!subAction && method === "GET") {
       const row = await env.INVITES_DB.prepare(
-        "SELECT slug, config_json, views, created_at, updated_at FROM invites WHERE slug = ?1"
+        "SELECT slug, config_json, views, status, created_at, updated_at FROM invites WHERE slug = ?1"
       )
         .bind(slug)
         .first<{
           slug: string;
           config_json: string;
           views: number;
+          status?: string;
           created_at: string;
           updated_at: string;
         }>();
 
       if (!row) {
         return jsonResponse({ error: "Invitation not found." }, 404);
+      }
+      if (row.status === "quarantined") {
+        return jsonResponse({ error: "This invitation is under safety review." }, 451);
       }
 
       await env.INVITES_DB.prepare("UPDATE invites SET views = views + 1 WHERE slug = ?1")
@@ -377,17 +442,17 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
       });
     }
 
-    // 6b. PUT /api/invites/:slug (Host authenticated edit — zero IDOR)
+    // 6b. PUT /api/invites/:slug (Host authenticated edit — zero IDOR + anti-phishing audit)
     if (!subAction && method === "PUT") {
       const token = request.headers.get("X-Manage-Token") || "";
       if (!token) {
         return jsonResponse({ error: "Missing host management token." }, 401);
       }
       const row = await env.INVITES_DB.prepare(
-        "SELECT manage_token_hash FROM invites WHERE slug = ?1"
+        "SELECT manage_token_hash, status FROM invites WHERE slug = ?1"
       )
         .bind(slug)
-        .first<{ manage_token_hash: string }>();
+        .first<{ manage_token_hash: string; status?: string }>();
 
       if (!row) {
         return jsonResponse({ error: "Invitation not found." }, 404);
@@ -395,6 +460,9 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
       const suppliedHash = await sha256Hex(token);
       if (!timingSafeEqualHex(suppliedHash, row.manage_token_hash)) {
         return jsonResponse({ error: "Unauthorized host token." }, 403);
+      }
+      if (row.status === "quarantined") {
+        return jsonResponse({ error: "Quarantined invitations cannot be edited." }, 403);
       }
 
       const rawText = await request.text();
@@ -412,6 +480,18 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
       const result = publishInviteSchema.safeParse(parsedBody);
       if (!result.success) {
         return jsonResponse({ error: "Invalid invitation configuration." }, 400);
+      }
+
+      const audit = auditInviteContent(result.data.config, slug);
+      if (!audit.ok) {
+        logSecurityEvent("invite_update_blocked", { category: audit.category, slug });
+        return jsonResponse(
+          {
+            error: "Update blocked by InviteCraft Anti-Phishing & Safety Filter.",
+            reasons: audit.reasons,
+          },
+          400
+        );
       }
 
       const now = new Date().toISOString();
@@ -460,17 +540,17 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
       return jsonResponse({ deleted: true, slug });
     }
 
-    // 6d. POST /api/invites/:slug/rsvp (Guest RSVP submission with rate limit & honeypot)
+    // 6d. POST /api/invites/:slug/rsvp (Guest RSVP with anti-spam + anti-phishing filter)
     if (subAction === "rsvp" && method === "POST") {
       const allowed = await checkRateLimit(env.INVITES_DB, "rsvp", getClientIp(request), 30);
       if (!allowed) {
         return jsonResponse({ error: "Too many RSVP attempts. Please try again shortly." }, 429);
       }
 
-      const inviteExists = await env.INVITES_DB.prepare("SELECT slug FROM invites WHERE slug = ?1")
+      const invite = await env.INVITES_DB.prepare("SELECT slug, status FROM invites WHERE slug = ?1")
         .bind(slug)
-        .first<{ slug: string }>();
-      if (!inviteExists) {
+        .first<{ slug: string; status?: string }>();
+      if (!invite || invite.status === "quarantined") {
         return jsonResponse({ error: "Invitation not found." }, 404);
       }
 
@@ -486,9 +566,18 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
         return jsonResponse({ error: "Please check your RSVP details." }, 400);
       }
 
-      // Honeypot check: pretend success without storing bot spam
+      // Honeypot check: silent drop
       if (parsed.data.website && parsed.data.website.trim().length > 0) {
         return jsonResponse({ ok: true, message: "Thank you for your response!" }, 200);
+      }
+
+      const rsvpAudit = auditRsvpContent(parsed.data);
+      if (!rsvpAudit.ok) {
+        logSecurityEvent("rsvp_blocked", { slug, category: rsvpAudit.category });
+        return jsonResponse(
+          { error: rsvpAudit.reasons[0] || "RSVP message blocked by safety filter." },
+          400
+        );
       }
 
       const id = crypto.randomUUID();
@@ -522,7 +611,7 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
       );
     }
 
-    // 6e. GET /api/invites/:slug/rsvps (Host authenticated RSVP ledger — zero PII leakage)
+    // 6e. GET /api/invites/:slug/rsvps (Host authenticated RSVP ledger)
     if (subAction === "rsvps" && method === "GET") {
       const token = request.headers.get("X-Manage-Token") || "";
       if (!token) {
@@ -573,16 +662,77 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
 
       return jsonResponse({ slug, count: rsvps.length, rsvps });
     }
+
+    // 6f. POST /api/invites/:slug/report (Community abuse report + auto-quarantine at >= 3 distinct IPs)
+    if (subAction === "report" && method === "POST") {
+      const ip = getClientIp(request);
+      const allowed = await checkRateLimit(env.INVITES_DB, "report", ip, 12);
+      if (!allowed) {
+        return jsonResponse({ error: "Report rate limit reached." }, 429);
+      }
+
+      const invite = await env.INVITES_DB.prepare("SELECT slug, status FROM invites WHERE slug = ?1")
+        .bind(slug)
+        .first<{ slug: string; status?: string }>();
+      if (!invite) {
+        return jsonResponse({ error: "Invitation not found." }, 404);
+      }
+
+      let body: unknown;
+      try {
+        body = await request.json();
+      } catch {
+        return jsonResponse({ error: "Malformed JSON body." }, 400);
+      }
+
+      const parsed = abuseReportSchema.safeParse(body);
+      if (!parsed.success) {
+        return jsonResponse({ error: "Please choose a valid report reason." }, 400);
+      }
+
+      const reporterIpHash = (await sha256Hex(`${slug}:${ip}`)).slice(0, 32);
+      const now = new Date().toISOString();
+      await env.INVITES_DB.prepare(
+        `INSERT OR IGNORE INTO abuse_reports (id, slug, reason, details, reporter_ip_hash, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)`
+      )
+        .bind(crypto.randomUUID(), slug, parsed.data.reason, parsed.data.details, reporterIpHash, now)
+        .run();
+
+      const countRow = await env.INVITES_DB.prepare(
+        "SELECT COUNT(*) AS total FROM abuse_reports WHERE slug = ?1"
+      )
+        .bind(slug)
+        .first<{ total: number }>();
+
+      const totalReports = Number(countRow?.total ?? 0);
+      let quarantined = invite.status === "quarantined";
+      if (!quarantined && totalReports >= AUTO_QUARANTINE_THRESHOLD) {
+        await env.INVITES_DB.prepare("UPDATE invites SET status = 'quarantined' WHERE slug = ?1")
+          .bind(slug)
+          .run();
+        quarantined = true;
+        logSecurityEvent("invite_auto_quarantined", { slug, totalReports, reason: parsed.data.reason });
+      } else {
+        logSecurityEvent("invite_reported", { slug, totalReports, reason: parsed.data.reason });
+      }
+
+      return jsonResponse(
+        {
+          ok: true,
+          quarantined,
+          message: quarantined
+            ? "Thank you — this invitation reached the safety threshold and has been automatically quarantined."
+            : "Thank you — your safety report has been recorded.",
+        },
+        201
+      );
+    }
   }
 
   return jsonResponse({ error: "API route not found." }, 404);
 }
 
-/**
- * Strips optional /invite prefix so the exact same Worker seamlessly serves BOTH:
- *  - https://navigatorslab.com/invite/  (subpath route)
- *  - https://invites.navigatorslab.com/ (custom domain or local wrangler dev)
- */
 function normalizePathname(pathname: string): { logicalPath: string; mountPrefix: string } {
   if (pathname === "/invite") {
     return { logicalPath: "/", mountPrefix: "/invite" };
@@ -601,35 +751,60 @@ async function serveAssetWithOptionalSsr(
 ): Promise<Response> {
   const url = new URL(request.url);
 
-  // Serve static built assets cleanly regardless of /invite prefix
-  if (logicalPath.startsWith("/assets/") || logicalPath === "/favicon.ico") {
+  // Serve static built assets & curated WebP showcase gallery cleanly
+  if (
+    logicalPath.startsWith("/assets/") ||
+    logicalPath.startsWith("/showcase/") ||
+    logicalPath === "/favicon.ico"
+  ) {
     const assetUrl = new URL(logicalPath, url.origin);
     const resp = await env.ASSETS.fetch(assetUrl.toString());
     const headers = new Headers();
     resp.headers.forEach((v, k) => headers.set(k, v));
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) headers.set(k, v);
+    if (logicalPath.startsWith("/showcase/")) {
+      headers.set("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");
+    }
     return new Response(await resp.arrayBuffer(), { status: resp.status, headers });
   }
 
-  // Load index.html from ASSETS
   const indexUrl = new URL("/index.html", url.origin);
   const indexResp = await env.ASSETS.fetch(indexUrl.toString());
   let html = await indexResp.text();
 
-  // Ensure relative ./assets/ resolves properly under nested /invite/<slug> paths
   const baseHref = mountPrefix ? `${mountPrefix}/` : "/";
   html = html.replace("<head>", `<head>\n    <base href="${escapeHtml(baseHref)}" />`);
 
-  // Check if path is a guest invitation slug (/invite/<slug> or /i/<slug> or /<slug>)
   const guestMatch =
     /^\/i\/([a-z0-9-]{3,48})\/?$/.exec(logicalPath) ||
     /^\/([a-z0-9-]{3,48})\/?$/.exec(logicalPath);
   const candidateSlug = guestMatch?.[1];
+  const extraHeaders: Record<string, string> = {
+    "Content-Security-Policy": CSP_POLICY,
+  };
 
   if (candidateSlug && candidateSlug !== "studio" && candidateSlug !== "create") {
-    const row = await env.INVITES_DB.prepare("SELECT config_json FROM invites WHERE slug = ?1")
+    // Prevent bad actors from exploiting navigatorslab.com SEO authority via user-generated slugs
+    extraHeaders["X-Robots-Tag"] = "noindex, nofollow";
+
+    const row = await env.INVITES_DB.prepare(
+      "SELECT config_json, status FROM invites WHERE slug = ?1"
+    )
       .bind(candidateSlug)
-      .first<{ config_json: string }>();
+      .first<{ config_json: string; status?: string }>();
+
+    if (row?.status === "quarantined") {
+      return new Response(buildQuarantinedHtml(candidateSlug), {
+        status: 451,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          "X-Robots-Tag": "noindex, nofollow",
+          "Content-Security-Policy": CSP_POLICY,
+          ...SECURITY_HEADERS,
+        },
+      });
+    }
 
     if (row) {
       const parsed = inviteConfigSchema.safeParse(JSON.parse(row.config_json));
@@ -642,6 +817,7 @@ async function serveAssetWithOptionalSsr(
 
         const ogTags = [
           `<title>${escapeHtml(ogTitle)}</title>`,
+          `<meta name="robots" content="noindex, nofollow" />`,
           `<meta property="og:type" content="website" />`,
           `<meta property="og:title" content="${escapeHtml(ogTitle)}" />`,
           `<meta property="og:description" content="${escapeHtml(ogDesc)}" />`,
@@ -665,6 +841,7 @@ async function serveAssetWithOptionalSsr(
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "no-cache",
       ...SECURITY_HEADERS,
+      ...extraHeaders,
     },
   });
 }
@@ -674,7 +851,6 @@ export default {
     const url = new URL(request.url);
     const { logicalPath, mountPrefix } = normalizePathname(url.pathname);
 
-    // Handle API routes at both /api/* and /invite/api/*
     if (logicalPath.startsWith("/api/")) {
       return handleApi(request, env, logicalPath, mountPrefix);
     }

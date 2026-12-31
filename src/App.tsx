@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import {
   inviteConfigSchema,
+  type AbuseReportInput,
   type InviteConfig,
   type RsvpSubmission,
 } from "../shared/schema";
@@ -192,11 +193,31 @@ export const App: React.FC = () => {
         }
       : undefined;
 
+  const handleReportAbuse =
+    route.mode === "guest-hosted" && route.slug
+      ? async (payload: AbuseReportInput) => {
+          const res = await fetch(apiUrl(`/invites/${encodeURIComponent(route.slug!)}/report`), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          const body = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
+          return {
+            ok: res.ok,
+            message:
+              body.message ||
+              body.error ||
+              "Thank you. This report has been logged for safety review.",
+          };
+        }
+      : undefined;
+
   return (
     <InviteRenderer
       config={guestConfig}
       shareUrl={typeof window !== "undefined" ? window.location.href : undefined}
       onSubmitRsvp={handleHostedRsvp}
+      onReportAbuse={handleReportAbuse}
     />
   );
 };

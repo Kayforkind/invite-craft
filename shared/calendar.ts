@@ -1,4 +1,5 @@
 import type { InviteConfig } from "./schema";
+import { isAllowedMapUrl } from "./contentGuard";
 
 function pad2(n: number): string {
   return String(n).padStart(2, "0");
@@ -32,6 +33,10 @@ function formatIcsLocalDateTime(d: Date): string {
   );
 }
 
+/**
+ * Generates an RFC 5545 .ics calendar file with built-in 24-hour and 2-hour VALARM
+ * reminders so Apple Calendar, Outlook, and Android Calendar automatically remind guests.
+ */
 export function buildIcsContent(config: InviteConfig): string {
   const start = parseLocalIsoDate(config.eventDateIso);
   const end = new Date(start.getTime() + config.eventDurationHours * 3600_000);
@@ -41,10 +46,12 @@ export function buildIcsContent(config: InviteConfig): string {
     `T${pad2(now.getUTCHours())}${pad2(now.getUTCMinutes())}${pad2(now.getUTCSeconds())}Z`;
 
   const location = [config.venueName, config.venueAddress].filter(Boolean).join(", ");
+  const mapsLink = buildMapsDirectionsUrl(config);
   const descriptionParts = [
     config.invitationLine,
     config.ceremonyNote,
-    config.mapsUrl ? `Directions: ${config.mapsUrl}` : "",
+    config.venueArrivalNote,
+    `Directions: ${mapsLink}`,
   ].filter(Boolean);
 
   const summary = `${config.headline} — ${config.occasion}`;
@@ -64,6 +71,16 @@ export function buildIcsContent(config: InviteConfig): string {
     `SUMMARY:${escapeIcsText(summary)}`,
     `LOCATION:${escapeIcsText(location)}`,
     `DESCRIPTION:${escapeIcsText(descriptionParts.join("\n"))}`,
+    "BEGIN:VALARM",
+    "TRIGGER:-P1D",
+    "ACTION:DISPLAY",
+    `DESCRIPTION:${escapeIcsText(`Tomorrow: ${summary} at ${config.venueName}`)}`,
+    "END:VALARM",
+    "BEGIN:VALARM",
+    "TRIGGER:-PT2H",
+    "ACTION:DISPLAY",
+    `DESCRIPTION:${escapeIcsText(`Starting in 2 hours: ${summary} at ${config.venueName}`)}`,
+    "END:VALARM",
     "END:VEVENT",
     "END:VCALENDAR",
     "",
@@ -75,7 +92,9 @@ export function buildGoogleCalendarUrl(config: InviteConfig): string {
   const end = new Date(start.getTime() + config.eventDurationHours * 3600_000);
   const dates = `${formatIcsLocalDateTime(start)}/${formatIcsLocalDateTime(end)}`;
   const location = [config.venueName, config.venueAddress].filter(Boolean).join(", ");
-  const details = [config.invitationLine, config.ceremonyNote].filter(Boolean).join(" — ");
+  const details = [config.invitationLine, config.ceremonyNote, config.venueArrivalNote]
+    .filter(Boolean)
+    .join(" — ");
 
   const params = new URLSearchParams({
     action: "TEMPLATE",
@@ -87,12 +106,49 @@ export function buildGoogleCalendarUrl(config: InviteConfig): string {
   return `https://calendar.google.com/calendar/render?${params.toString()}`;
 }
 
-export function buildMapsDirectionsUrl(config: InviteConfig): string {
-  if (config.mapsUrl && (config.mapsUrl.startsWith("https://") || config.mapsUrl.startsWith("http://"))) {
+export function buildOutlookCalendarUrl(config: InviteConfig): string {
+  const start = parseLocalIsoDate(config.eventDateIso);
+  const end = new Date(start.getTime() + config.eventDurationHours * 3600_000);
+  const location = [config.venueName, config.venueAddress].filter(Boolean).join(", ");
+  const params = new URLSearchParams({
+    path: "/calendar/action/compose",
+    rru: "addevent",
+    subject: `${config.headline} (${config.occasion})`,
+    startdt: start.toISOString(),
+    enddt: end.toISOString(),
+    location,
+    body: [config.invitationLine, config.ceremonyNote].filter(Boolean).join(" — "),
+  });
+  return `https://outlook.live.com/calendar/0/deeplink/compose?${params.toString()}`;
+}
+
+export function buildMapsDirectionsUrl(config: Pick<InviteConfig, "mapsUrl" | "venueName" | "venueAddress">): string {
+  if (config.mapsUrl && isAllowedMapUrl(config.mapsUrl)) {
     return config.mapsUrl;
   }
   const query = [config.venueName, config.venueAddress].filter(Boolean).join(", ");
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+}
+
+export function buildEventMapsUrl(venue: string, fallbackAddress: string, customUrl?: string): string {
+  if (customUrl && isAllowedMapUrl(customUrl)) {
+    return customUrl;
+  }
+  const query = [venue, fallbackAddress].filter(Boolean).join(", ");
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+}
+
+export function buildAppleMapsUrl(venueName: string, venueAddress: string): string {
+  const query = [venueName, venueAddress].filter(Boolean).join(", ");
+  return `https://maps.apple.com/?q=${encodeURIComponent(query)}`;
+}
+
+/**
+ * Generates a safe, zero-API-key Google Maps iframe embed URL strictly anchored on maps.google.com.
+ */
+export function buildGoogleMapsEmbedUrl(venueName: string, venueAddress: string): string {
+  const query = [venueName, venueAddress].filter(Boolean).join(", ").trim() || "Jaipur";
+  return `https://maps.google.com/maps?q=${encodeURIComponent(query)}&t=&z=14&ie=UTF8&iwloc=&output=embed`;
 }
 
 export function formatReadableDateParts(iso: string): {

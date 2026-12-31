@@ -1,22 +1,36 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "qrcode";
 import {
+  BellRing,
   CalendarPlus,
   Check,
   ChevronLeft,
   ChevronRight,
   Copy,
   ExternalLink,
+  Flag,
   MapPin,
+  ShieldCheck,
   Volume2,
   VolumeX,
 } from "lucide-react";
-import type { InviteConfig, RsvpSubmission } from "../../shared/schema";
-import { THEMES } from "../../shared/themes";
 import {
+  ABUSE_REASONS,
+  type AbuseReason,
+  type AbuseReportInput,
+  type InviteConfig,
+  type RsvpSubmission,
+} from "../../shared/schema";
+import { THEMES } from "../../shared/themes";
+import { resolveShowcaseUrl } from "../../shared/showcaseCatalog";
+import {
+  buildAppleMapsUrl,
+  buildEventMapsUrl,
   buildGoogleCalendarUrl,
+  buildGoogleMapsEmbedUrl,
   buildIcsContent,
   buildMapsDirectionsUrl,
+  buildOutlookCalendarUrl,
   formatReadableDateParts,
   parseLocalIsoDate,
 } from "../../shared/calendar";
@@ -33,13 +47,17 @@ import {
 } from "./InviteArt";
 import "../styles/invite.css";
 
+export type InviteSectionId = "cover" | "hero" | "date" | "events" | "story" | "venue" | "rsvp";
+
 export interface InviteRendererProps {
   config: InviteConfig;
   embedded?: boolean;
   forcedLayout?: "mobile" | "desktop";
   shareUrl?: string;
   coverResetKey?: number;
+  activeSection?: InviteSectionId;
   onSubmitRsvp?: (payload: RsvpSubmission) => Promise<{ ok: boolean; message: string }>;
+  onReportAbuse?: (payload: AbuseReportInput) => Promise<{ ok: boolean; message: string }>;
 }
 
 const PARTICLE_SEEDS = Array.from({ length: 14 }, (_, idx) => ({
@@ -62,18 +80,31 @@ const BURST_DOTS = Array.from({ length: 18 }, (_, i) => {
   };
 });
 
+const ABUSE_LABELS: Record<AbuseReason, string> = {
+  phishing: "Phishing / Fake login or financial scam",
+  impersonation: "Brand or identity impersonation",
+  malicious_link: "Suspicious or deceptive link",
+  spam: "Unsolicited mass spam",
+  inappropriate: "Abusive or inappropriate content",
+};
+
 export const InviteRenderer: React.FC<InviteRendererProps> = ({
   config,
   embedded = false,
   forcedLayout,
   shareUrl,
   coverResetKey = 0,
+  activeSection,
   onSubmitRsvp,
+  onReportAbuse,
 }) => {
   const theme = THEMES[config.themeId];
   const [viewportWidth, setViewportWidth] = useState<number>(() =>
     typeof window !== "undefined" ? window.innerWidth : 1024
   );
+
+  // Section refs for smooth multi-page preview syncing inside the Studio
+  const sectionRefs = useRef<Partial<Record<InviteSectionId, HTMLElement | null>>>({});
 
   // Cover reveal state
   const [coverState, setCoverState] = useState<"closed" | "opening" | "open">(() =>
@@ -119,6 +150,13 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
   const [rsvpBusy, setRsvpBusy] = useState(false);
   const [rsvpResult, setRsvpResult] = useState<{ ok: boolean; message: string } | null>(null);
 
+  // Abuse report modal state
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState<AbuseReason>("phishing");
+  const [reportDetails, setReportDetails] = useState("");
+  const [reportBusy, setReportBusy] = useState(false);
+  const [reportStatusMsg, setReportStatusMsg] = useState<string | null>(null);
+
   useEffect(() => {
     const onResize = () => setViewportWidth(window.innerWidth);
     window.addEventListener("resize", onResize);
@@ -130,6 +168,28 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
     setCoverState(config.features.coverReveal ? "closed" : "open");
     setSlidePct(0);
   }, [config.features.coverReveal, config.coverStyle, coverResetKey]);
+
+  // Multi-page studio navigation sync: automatically open cover and scroll preview to the page being edited
+  useEffect(() => {
+    if (!embedded || !activeSection) return;
+    if (activeSection === "cover") {
+      if (config.features.coverReveal) {
+        setCoverState("closed");
+      }
+      return;
+    }
+    setCoverState("open");
+    if (activeSection === "date") {
+      setTasselProgress(1);
+      setTasselRevealed(true);
+    }
+    window.setTimeout(() => {
+      const target = sectionRefs.current[activeSection];
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }, 60);
+  }, [embedded, activeSection, config.features.coverReveal]);
 
   // Reset tassel if toggled
   useEffect(() => {
@@ -197,9 +257,6 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
     };
   }, [shareUrl]);
 
-  // Responsive layout determination:
-  // Always collapses to cell-phone friendly single-column when viewport < 900px,
-  // while honoring creator's mobile/desktop/auto layout preference on wider screens!
   const isDesktopWide = useMemo(() => {
     if (forcedLayout === "mobile") return false;
     if (forcedLayout === "desktop") return true;
@@ -416,9 +473,29 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
     }
   };
 
+  const handleAbuseReportSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onReportAbuse) return;
+    setReportBusy(true);
+    setReportStatusMsg(null);
+    try {
+      const res = await onReportAbuse({ reason: reportReason, details: reportDetails.trim() });
+      setReportStatusMsg(res.message);
+    } catch {
+      setReportStatusMsg("Unable to submit report right now.");
+    } finally {
+      setReportBusy(false);
+    }
+  };
+
   const mapsUrl = buildMapsDirectionsUrl(config);
+  const appleMapsUrl = buildAppleMapsUrl(config.venueName, config.venueAddress);
+  const mapsEmbedUrl = buildGoogleMapsEmbedUrl(config.venueName, config.venueAddress);
   const googleCalUrl = buildGoogleCalendarUrl(config);
+  const outlookCalUrl = buildOutlookCalendarUrl(config);
   const activeAccent = config.customPalette.accent ?? theme.palette.accent;
+  const heroBgResolved = resolveShowcaseUrl(config.heroPhotoUrl);
+  const highlightBgResolved = resolveShowcaseUrl(config.highlightImageUrl);
 
   return (
     <div
@@ -630,15 +707,21 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
         </div>
       )}
 
-      {/* Main Content Shell (Auto-Responsive Mobile Stack / Desktop 2-Column) */}
+      {/* Main Content Shell */}
       <main className="ic-content-shell">
         {/* LEFT COLUMN (Sticky on Desktop) — Arched Hero & Companion Phone QR */}
         <div className="ic-hero-col">
-          <section className="ic-arch-hero" aria-label="Invitation Header">
-            {config.heroPhotoUrl && (
+          <section
+            ref={(el) => {
+              sectionRefs.current.hero = el;
+            }}
+            className="ic-arch-hero"
+            aria-label="Invitation Header"
+          >
+            {heroBgResolved && (
               <div
                 className="ic-arch-photo-bg"
-                style={{ backgroundImage: `url("${config.heroPhotoUrl}")` }}
+                style={{ backgroundImage: `url("${heroBgResolved}")` }}
               />
             )}
             <div className="ic-arch-inner">
@@ -680,10 +763,16 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
           )}
         </div>
 
-        {/* RIGHT COLUMN (Stacked below on Mobile) — Interactive Sections */}
+        {/* RIGHT COLUMN — Interactive Sections */}
         <div className="ic-sections-col">
-          {/* 1. Pull-to-Reveal Date Scroll + Live Countdown + Add to Calendar */}
-          <section className="ic-card" aria-label="Save the Date">
+          {/* 1. Pull-to-Reveal Date Scroll + Live Countdown + Calendar Reminders */}
+          <section
+            ref={(el) => {
+              sectionRefs.current.date = el;
+            }}
+            className="ic-card"
+            aria-label="Save the Date"
+          >
             <div className="ic-section-kicker">SAVE THE DATE</div>
             <h3 className="ic-section-title">{config.revealTitle || "Pull to Reveal"}</h3>
 
@@ -770,27 +859,47 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
             )}
 
             {config.features.addToCalendar && (
-              <div className="ic-btn-row">
-                <button type="button" className="ic-btn-primary" onClick={handleDownloadIcs}>
-                  {calSaved ? <Check size={15} /> : <CalendarPlus size={15} />}
-                  {calSaved ? "Calendar File Saved" : "Add to Calendar (.ics)"}
-                </button>
-                <a
-                  className="ic-btn-outline"
-                  href={googleCalUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Google Calendar
-                  <ExternalLink size={13} />
-                </a>
-              </div>
+              <>
+                <div className="ic-btn-row">
+                  <a
+                    className="ic-btn-primary"
+                    href={googleCalUrl}
+                    target="_blank"
+                    rel="nofollow noopener noreferrer"
+                  >
+                    <CalendarPlus size={15} />
+                    Google Calendar
+                  </a>
+                  <button type="button" className="ic-btn-outline" onClick={handleDownloadIcs}>
+                    {calSaved ? <Check size={15} /> : <BellRing size={14} />}
+                    {calSaved ? "Saved with Reminders" : "Apple / Outlook (.ics)"}
+                  </button>
+                  <a
+                    className="ic-btn-outline"
+                    href={outlookCalUrl}
+                    target="_blank"
+                    rel="nofollow noopener noreferrer"
+                  >
+                    Outlook Web
+                    <ExternalLink size={12} />
+                  </a>
+                </div>
+                <div className="ic-reminder-note">
+                  Calendar export includes built-in 24-hour &amp; 2-hour phone alerts.
+                </div>
+              </>
             )}
           </section>
 
-          {/* 2. 3D Swipeable Festivities & Dress Code Deck */}
+          {/* 2. 3D Swipeable Festivities Deck with Per-Event Photos & Per-Event Google Maps */}
           {config.features.eventsDeck && config.events.length > 0 && (
-            <section className="ic-card" aria-label={config.eventsHeading}>
+            <section
+              ref={(el) => {
+                sectionRefs.current.events = el;
+              }}
+              className="ic-card"
+              aria-label={config.eventsHeading}
+            >
               <div className="ic-section-kicker">SWIPE THROUGH THE CELEBRATIONS</div>
               <h3 className="ic-section-title">{config.eventsHeading}</h3>
 
@@ -805,10 +914,13 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
                   if (offset > total / 2) offset -= total;
                   if (offset < -total / 2) offset += total;
                   const visible = Math.abs(offset) <= 1;
-                  const tx = offset * 116;
-                  const rot = offset * 6;
+                  const tx = offset * 124;
+                  const rot = offset * 5.5;
                   const scale = offset === 0 ? 1 : 0.86;
                   const zIndex = offset === 0 ? 10 : 5;
+                  const evImg = resolveShowcaseUrl(ev.imageUrl);
+                  const evMapLink = buildEventMapsUrl(ev.venue || config.venueName, config.venueAddress, ev.mapsUrl);
+
                   return (
                     <article
                       key={ev.id}
@@ -823,25 +935,49 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
                         pointerEvents: visible ? "auto" : "none",
                       }}
                     >
-                      <div className="ic-deck-icon">
-                        <EventIconGlyph icon={ev.icon} />
-                      </div>
+                      {evImg ? (
+                        <div className="ic-deck-photo-wrap">
+                          <img src={evImg} alt={ev.title} loading="lazy" />
+                          <span className="ic-deck-photo-badge">
+                            <EventIconGlyph icon={ev.icon} />
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="ic-deck-icon">
+                          <EventIconGlyph icon={ev.icon} />
+                        </div>
+                      )}
                       <div>
-                        <div className="ic-deck-meta" style={{ fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em" }}>
+                        <div
+                          className="ic-deck-meta"
+                          style={{ fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em" }}
+                        >
                           {ev.dateLabel} {ev.timeLabel ? `· ${ev.timeLabel}` : ""}
                         </div>
                         <h4 className="ic-deck-title">{ev.title}</h4>
                         {ev.venue && <div className="ic-deck-meta">{ev.venue}</div>}
                       </div>
-                      {ev.dressCode && (
-                        <div className="ic-dress-pill">
-                          <span
-                            className="ic-dress-dot"
-                            style={{ backgroundColor: ev.dressColor }}
-                          />
-                          <span>{ev.dressCode}</span>
-                        </div>
-                      )}
+                      <div className="ic-deck-actions">
+                        {ev.dressCode && (
+                          <div className="ic-dress-pill" style={{ marginTop: 0 }}>
+                            <span
+                              className="ic-dress-dot"
+                              style={{ backgroundColor: ev.dressColor }}
+                            />
+                            <span>{ev.dressCode}</span>
+                          </div>
+                        )}
+                        <a
+                          className="ic-event-map-pill"
+                          href={evMapLink}
+                          target="_blank"
+                          rel="nofollow noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <MapPin size={12} />
+                          Map ↗
+                        </a>
+                      </div>
                     </article>
                   );
                 })}
@@ -887,25 +1023,34 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
 
           {/* 3. Arched Photo Story Gallery */}
           {config.features.photoStory && config.storyPhotos.length > 0 && (
-            <section className="ic-card" aria-label={config.storyHeading}>
+            <section
+              ref={(el) => {
+                sectionRefs.current.story = el;
+              }}
+              className="ic-card"
+              aria-label={config.storyHeading}
+            >
               <div className="ic-section-kicker">MOMENTS</div>
               <h3 className="ic-section-title">{config.storyHeading}</h3>
               <div className="ic-story-grid">
-                {config.storyPhotos.map((photo, idx) => (
-                  <figure key={photo.id} className="ic-story-arch" style={{ margin: 0 }}>
-                    {photo.imageUrl ? (
-                      <img src={photo.imageUrl} alt={photo.caption || `Story photo ${idx + 1}`} loading="lazy" />
-                    ) : (
-                      <DefaultStoryBackdrop themeId={config.themeId} index={idx} />
-                    )}
-                    {(photo.caption || photo.subtitle) && (
-                      <figcaption className="ic-story-caption">
-                        {photo.caption && <strong>{photo.caption}</strong>}
-                        {photo.subtitle && <span>{photo.subtitle}</span>}
-                      </figcaption>
-                    )}
-                  </figure>
-                ))}
+                {config.storyPhotos.map((photo, idx) => {
+                  const src = resolveShowcaseUrl(photo.imageUrl);
+                  return (
+                    <figure key={photo.id} className="ic-story-arch" style={{ margin: 0 }}>
+                      {src ? (
+                        <img src={src} alt={photo.caption || `Story photo ${idx + 1}`} loading="lazy" />
+                      ) : (
+                        <DefaultStoryBackdrop themeId={config.themeId} index={idx} />
+                      )}
+                      {(photo.caption || photo.subtitle) && (
+                        <figcaption className="ic-story-caption">
+                          {photo.caption && <strong>{photo.caption}</strong>}
+                          {photo.subtitle && <span>{photo.subtitle}</span>}
+                        </figcaption>
+                      )}
+                    </figure>
+                  );
+                })}
               </div>
             </section>
           )}
@@ -913,49 +1058,90 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
           {/* 4. Featured Highlight Card (Grand Reception / Walima / Afterparty) */}
           {config.features.highlightCard && config.highlightTitle && (
             <section className="ic-highlight-card" aria-label={config.highlightTitle}>
-              <div className="ic-cover-sub">{config.highlightEyebrow}</div>
-              <h3>{config.highlightTitle}</h3>
-              {config.highlightDate && (
-                <div style={{ fontWeight: 600, fontSize: "0.95rem", marginBottom: "6px" }}>
-                  {config.highlightDate}
-                </div>
+              {highlightBgResolved && (
+                <div
+                  className="ic-highlight-bg"
+                  style={{ backgroundImage: `url("${highlightBgResolved}")` }}
+                />
               )}
-              {config.highlightDetails && (
-                <div style={{ fontSize: "0.84rem", opacity: 0.88, lineHeight: 1.5 }}>
-                  {config.highlightDetails}
-                </div>
-              )}
-              {config.highlightDressCode && (
-                <div className="ic-highlight-dress">Dress Code: {config.highlightDressCode}</div>
-              )}
+              <div className="ic-highlight-inner">
+                <div className="ic-cover-sub">{config.highlightEyebrow}</div>
+                <h3>{config.highlightTitle}</h3>
+                {config.highlightDate && (
+                  <div style={{ fontWeight: 600, fontSize: "0.95rem", marginBottom: "6px" }}>
+                    {config.highlightDate}
+                  </div>
+                )}
+                {config.highlightDetails && (
+                  <div style={{ fontSize: "0.84rem", opacity: 0.9, lineHeight: 1.5 }}>
+                    {config.highlightDetails}
+                  </div>
+                )}
+                {config.highlightDressCode && (
+                  <div className="ic-highlight-dress">Dress Code: {config.highlightDressCode}</div>
+                )}
+              </div>
             </section>
           )}
 
-          {/* 5. Illustrated Venue Route Map + 1-Tap Directions */}
+          {/* 5. Venue & Interactive Google Maps Section */}
           {config.features.venueMap && (
-            <section className="ic-card" aria-label="Venue location">
-              <div className="ic-section-kicker">LOCATION</div>
+            <section
+              ref={(el) => {
+                sectionRefs.current.venue = el;
+              }}
+              className="ic-card"
+              aria-label="Venue location"
+            >
+              <div className="ic-section-kicker">LOCATION &amp; DIRECTIONS</div>
               <h3 className="ic-section-title">How to Reach</h3>
-              <RouteMapIllustration
-                venueName={config.venueName}
-                accent={activeAccent}
-                isDark={theme.isDarkBody}
-              />
+
+              {config.mapDisplayMode === "embed" ? (
+                <div className="ic-gmap-embed-wrap">
+                  <iframe
+                    className="ic-gmap-embed"
+                    title={`Google Maps location for ${config.venueName}`}
+                    src={mapsEmbedUrl}
+                    loading="lazy"
+                    referrerPolicy="no-referrer-when-downgrade"
+                  />
+                </div>
+              ) : (
+                <RouteMapIllustration
+                  venueName={config.venueName}
+                  accent={activeAccent}
+                  isDark={theme.isDarkBody}
+                />
+              )}
+
               <div className="ic-venue-name">{config.venueName}</div>
               {config.venueAddress && <div className="ic-venue-addr">{config.venueAddress}</div>}
+              {config.venueArrivalNote && (
+                <div className="ic-arrival-pill">{config.venueArrivalNote}</div>
+              )}
+
               <div className="ic-btn-row">
                 <a
                   className="ic-btn-primary"
                   href={mapsUrl}
                   target="_blank"
-                  rel="noopener noreferrer"
+                  rel="nofollow noopener noreferrer"
                 >
                   <MapPin size={15} />
-                  Get Directions
+                  Google Maps
+                </a>
+                <a
+                  className="ic-btn-outline"
+                  href={appleMapsUrl}
+                  target="_blank"
+                  rel="nofollow noopener noreferrer"
+                >
+                  Apple Maps
+                  <ExternalLink size={12} />
                 </a>
                 <button type="button" className="ic-btn-outline" onClick={() => void handleCopyAddress()}>
                   {copiedAddr ? <Check size={15} /> : <Copy size={15} />}
-                  {copiedAddr ? "Address Copied" : "Copy Address"}
+                  {copiedAddr ? "Copied" : "Copy Address"}
                 </button>
               </div>
             </section>
@@ -963,7 +1149,13 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
 
           {/* 6. Live Interactive RSVP Card */}
           {config.features.rsvpForm && (
-            <section className="ic-card" aria-label="RSVP">
+            <section
+              ref={(el) => {
+                sectionRefs.current.rsvp = el;
+              }}
+              className="ic-card"
+              aria-label="RSVP"
+            >
               <div className="ic-section-kicker">RSVP</div>
               <h3 className="ic-section-title">{config.rsvpHeading}</h3>
               <p style={{ fontSize: "0.84rem", color: "var(--ic-ink-muted)", margin: "0 0 10px" }}>
@@ -976,7 +1168,6 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
                 </div>
               ) : (
                 <form onSubmit={(e) => void handleRsvpSubmit(e)}>
-                  {/* Invisible honeypot against automated bots */}
                   <input
                     type="text"
                     name="website"
@@ -1084,22 +1275,107 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
 
           {config.features.showBrandingFooter && (
             <footer className="ic-viral-footer">
-              Crafted with{" "}
-              <a href="https://navigatorslab.com/invite/" target="_blank" rel="noopener noreferrer">
-                InviteCraft · NavigatorsLab
-              </a>{" "}
-              — Create your free interactive invite ·{" "}
-              <a
-                href="https://github.com/Kayforkind/invite-craft"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Open Source on GitHub
-              </a>
+              <div>
+                Crafted with{" "}
+                <a href="https://navigatorslab.com/invite/" target="_blank" rel="noopener noreferrer">
+                  InviteCraft · NavigatorsLab
+                </a>{" "}
+                — Create your free interactive invite ·{" "}
+                <a
+                  href="https://github.com/Kayforkind/invite-craft"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Open Source on GitHub
+                </a>
+              </div>
+              {!embedded && (
+                <div className="ic-trust-row">
+                  <ShieldCheck size={13} />
+                  <span>User-created invitation · Verified map links only</span>
+                  {onReportAbuse && (
+                    <>
+                      <span>·</span>
+                      <button
+                        type="button"
+                        className="ic-report-link"
+                        onClick={() => {
+                          setReportStatusMsg(null);
+                          setReportOpen(true);
+                        }}
+                      >
+                        <Flag size={11} style={{ display: "inline", verticalAlign: "-1px", marginRight: "3px" }} />
+                        Report suspicious invite
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
             </footer>
           )}
         </div>
       </main>
+
+      {/* Report Suspicious Invite Modal */}
+      {reportOpen && onReportAbuse && (
+        <div className="ic-report-modal-bg" role="dialog" aria-modal="true" aria-label="Report suspicious invitation">
+          <div className="ic-report-modal">
+            <h3 style={{ margin: "0 0 6px", fontSize: "1.05rem" }}>Report Suspicious Invitation</h3>
+            <p style={{ margin: "0 0 12px", fontSize: "0.82rem", color: "#475569" }}>
+              InviteCraft blocks phishing, brand impersonation, and deceptive links. Links receiving multiple
+              reports are automatically quarantined.
+            </p>
+            {reportStatusMsg ? (
+              <div style={{ padding: "12px", borderRadius: "10px", background: "#ecfdf5", color: "#065f46", fontSize: "0.84rem" }}>
+                <strong>{reportStatusMsg}</strong>
+                <div style={{ marginTop: "10px" }}>
+                  <button type="button" className="ic-btn-outline" onClick={() => setReportOpen(false)}>
+                    Close
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={(e) => void handleAbuseReportSubmit(e)} style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                <label style={{ fontSize: "0.78rem", fontWeight: 600 }}>
+                  Reason
+                  <select
+                    className="ic-rsvp-input"
+                    style={{ marginTop: "4px", background: "#f8fafc", color: "#0f172a" }}
+                    value={reportReason}
+                    onChange={(e) => setReportReason(e.target.value as AbuseReason)}
+                  >
+                    {ABUSE_REASONS.map((r) => (
+                      <option key={r} value={r}>
+                        {ABUSE_LABELS[r]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label style={{ fontSize: "0.78rem", fontWeight: 600 }}>
+                  Details (optional)
+                  <textarea
+                    className="ic-rsvp-textarea"
+                    style={{ marginTop: "4px", background: "#f8fafc", color: "#0f172a" }}
+                    rows={2}
+                    maxLength={300}
+                    placeholder="Briefly describe what looks suspicious..."
+                    value={reportDetails}
+                    onChange={(e) => setReportDetails(e.target.value)}
+                  />
+                </label>
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "4px" }}>
+                  <button type="button" className="ic-btn-outline" onClick={() => setReportOpen(false)}>
+                    Cancel
+                  </button>
+                  <button type="submit" className="ic-btn-primary" disabled={reportBusy}>
+                    {reportBusy ? "Submitting..." : "Submit Safety Report"}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Floating Ambient Audio Visualizer Toggle */}
       {config.features.ambientMusic && config.musicPreset !== "none" && (

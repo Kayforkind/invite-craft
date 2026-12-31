@@ -15,12 +15,10 @@
 
 Viral interactive invitations shouldn't require pasting brittle prompts into an LLM and figuring out how to host raw HTML files. **InviteCraft** gives anyone—on a cell phone or laptop—a studio to craft bespoke, tactile invitations in under two minutes:
 
-- **Tactile Opening Covers:** 3D hardbound book flip, sculpted pearlescent wax-seal envelope, Islamic geometric emerald arch with interactive *Slide-to-Unseal*, botanical watercolor fold, and midnight Art Deco VIP pass.
-- **Interactive "Pull-to-Reveal" Silk Tassel:** Guests physically drag the silk tassel down to unroll the parchment scroll with a burst of rose petals & confetti, revealing the live countdown and **1-Tap Add to Calendar** (`.ics` + Google Calendar).
-- **3D Swipeable Festivities & Dress Code Deck:** Multi-event schedule cards (*Haldi*, *Mehendi*, *Sangeet*, *Nikah*, *Walima*, *Reception*, or any custom itinerary) with built-in color-swatch dress-code pills.
-- **Arched Photo Story & EXIF-Stripped WebP Uploads:** Automatically strips GPS/camera EXIF in local browser memory and compresses photos to crisp WebP.
-- **Illustrated Route Map & Live RSVP:** One-tap Google Maps directions, copy address, procedural Web Audio ambient soundscapes, and real-time guest RSVP collection with CSV export.
-- **One Link, Every Screen:** Create in **Quick Auto** or **Full Custom** mode, toggle **Mobile**, **Desktop**, or **Auto-Responsive**, and share one URL that adapts smoothly between thumb-friendly phones and 2-column editorial desktops (with an *Open on Phone* QR companion).
+- **12 Ready-to-Use Interactive Examples & Curated WebP Art Gallery:** Weddings (Jaipur Royal Palace, Lake Como Villa, Udaipur Destination Shaadi), Nikah & Walima, Big Sur Engagement, 25th Tuscan Vineyard Anniversary, Conservatory Baby Shower, Diwali & Eid Festival of Lights, Rose Garden 40th Birthday, Manhattan 30th Gala, Class of 2027 Graduation, and Founders Gala — with 12 built-in magazine-grade WebP art plates ready to swap into any hero, event card, story photo, or highlight banner.
+- **Guided 6-Page Customizer (Every Page Customizable):** Walk step-by-step through Cover & Colors → Hero & Backdrop Art → Save the Date, Live Countdown Timer & Calendar Reminders → Per-Event Photos, Dress Codes & Per-Event Google Maps → Photo Story & Highlight Gala → Live Interactive Google Maps Embed & RSVP.
+- **Built-In Calendar Alerts (No Spammy SMS Needed):** Live countdown timer paired with **Google Calendar**, **Outlook Web**, and **Apple / Outlook `.ics`** exports containing built-in 24-hour & 2-hour `VALARM` phone notifications.
+- **Anti-Phishing & Abuse Shield (`SECURITY.md`):** Strict map-provider URL allowlist (Google/Apple/OSM/Waze only — blocks phishing redirects), third-party tracking-pixel block, brand-impersonation slug & phishing copy filter, `noindex, nofollow` SEO protection, SHA-256 host tokens (zero IDOR), and community **Report suspicious invite** with automatic quarantine.
 
 ## Two Ways to Run
 

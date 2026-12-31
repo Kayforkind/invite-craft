@@ -5,7 +5,10 @@ import {
 } from "../../shared/schema";
 import { THEMES } from "../../shared/themes";
 import {
+  buildAppleMapsUrl,
+  buildEventMapsUrl,
   buildGoogleCalendarUrl,
+  buildGoogleMapsEmbedUrl,
   buildIcsContent,
   buildMapsDirectionsUrl,
   formatReadableDateParts,
@@ -28,8 +31,13 @@ export function generateStandaloneHtml(config: InviteConfig): string {
 
   const dateParts = formatReadableDateParts(config.eventDateIso);
   const mapsUrl = buildMapsDirectionsUrl(config);
+  const appleMapsUrl = buildAppleMapsUrl(config.venueName, config.venueAddress);
+  const mapsEmbedUrl = buildGoogleMapsEmbedUrl(config.venueName, config.venueAddress);
   const googleCalUrl = buildGoogleCalendarUrl(config);
   const icsRaw = buildIcsContent(config);
+
+  const absAsset = (u: string): string =>
+    u.startsWith("/showcase/") ? `https://navigatorslab.com/invite${u}` : u;
 
   const safeData = escapeJsonForHtmlScript({
     eventDateIso: config.eventDateIso,
@@ -46,14 +54,18 @@ export function generateStandaloneHtml(config: InviteConfig): string {
     .map(
       (ev, i) => `
       <article class="deck-card" data-idx="${i}" style="background:${escapeHtml(ev.cardBg)};color:${escapeHtml(ev.cardInk)}">
+        ${ev.imageUrl ? `<img src="${escapeHtml(absAsset(ev.imageUrl))}" alt="${escapeHtml(ev.title)}" style="width:calc(100% + 32px);margin:-20px -16px 8px;height:96px;object-fit:cover;border-radius:18px 18px 0 0" loading="lazy" />` : ""}
         <div class="deck-meta">${escapeHtml(ev.dateLabel)}${ev.timeLabel ? ` · ${escapeHtml(ev.timeLabel)}` : ""}</div>
         <h4>${escapeHtml(ev.title)}</h4>
         ${ev.venue ? `<div class="deck-venue">${escapeHtml(ev.venue)}</div>` : ""}
-        ${
-          ev.dressCode
-            ? `<div class="dress-pill"><span class="dress-dot" style="background:${escapeHtml(ev.dressColor)}"></span><span>${escapeHtml(ev.dressCode)}</span></div>`
-            : ""
-        }
+        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin-top:6px">
+          ${
+            ev.dressCode
+              ? `<div class="dress-pill"><span class="dress-dot" style="background:${escapeHtml(ev.dressColor)}"></span><span>${escapeHtml(ev.dressCode)}</span></div>`
+              : ""
+          }
+          <a class="dress-pill" style="text-decoration:none;background:#0f172a;color:#fff" href="${escapeHtml(buildEventMapsUrl(ev.venue || config.venueName, config.venueAddress, ev.mapsUrl))}" target="_blank" rel="nofollow noopener noreferrer">Map ↗</a>
+        </div>
       </article>`
     )
     .join("");
@@ -64,7 +76,7 @@ export function generateStandaloneHtml(config: InviteConfig): string {
       <figure class="story-arch">
         ${
           photo.imageUrl
-            ? `<img src="${escapeHtml(photo.imageUrl)}" alt="${escapeHtml(photo.caption || `Story ${idx + 1}`)}" loading="lazy" />`
+            ? `<img src="${escapeHtml(absAsset(photo.imageUrl))}" alt="${escapeHtml(photo.caption || `Story ${idx + 1}`)}" loading="lazy" />`
             : `<div class="story-fallback"></div>`
         }
         ${
@@ -225,12 +237,19 @@ ${
     ${
       config.features.venueMap
         ? `<section class="card">
-      <div class="kicker">LOCATION</div>
+      <div class="kicker">LOCATION &amp; DIRECTIONS</div>
       <h3>How to Reach</h3>
+      ${
+        config.mapDisplayMode === "embed"
+          ? `<div style="width:100%;height:200px;border-radius:14px;overflow:hidden;border:1px solid var(--border);margin-bottom:12px"><iframe title="Google Maps" src="${escapeHtml(mapsEmbedUrl)}" style="width:100%;height:100%;border:0" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe></div>`
+          : ""
+      }
       <div style="font-family:var(--display);font-size:1.45rem;font-weight:600">${escapeHtml(config.venueName)}</div>
       <p class="muted">${escapeHtml(config.venueAddress)}</p>
+      ${config.venueArrivalNote ? `<p class="muted" style="font-size:.76rem">${escapeHtml(config.venueArrivalNote)}</p>` : ""}
       <div class="btn-row">
-        <a class="btn-p" href="${escapeHtml(mapsUrl)}" target="_blank" rel="noopener noreferrer">Get Directions</a>
+        <a class="btn-p" href="${escapeHtml(mapsUrl)}" target="_blank" rel="nofollow noopener noreferrer">Google Maps</a>
+        <a class="btn-o" href="${escapeHtml(appleMapsUrl)}" target="_blank" rel="nofollow noopener noreferrer">Apple Maps</a>
         <button type="button" class="btn-o" id="copyAddrBtn">Copy Address</button>
       </div>
     </section>`

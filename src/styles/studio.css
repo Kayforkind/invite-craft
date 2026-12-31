@@ -687,6 +687,168 @@ body,
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.3);
 }
 
+.st-modal.is-wide {
+  width: min(940px, 100%);
+}
+
+/* Multi-Page Guided Stepper */
+.st-page-stepper {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.st-page-pill {
+  padding: 6px 8px;
+  border-radius: 9px;
+  border: 1px solid var(--nl-border);
+  background: var(--nl-surface);
+  color: var(--nl-muted);
+  font-size: 0.71rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.st-page-pill.is-active {
+  background: var(--nl-ink);
+  color: var(--nl-surface);
+  border-color: var(--nl-ink);
+}
+
+.st-page-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--nl-border);
+}
+
+/* 12-Example Visual Showcase Grid */
+.st-examples-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.st-example-card {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--nl-border);
+  background: var(--nl-surface-alt);
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.16s ease, border-color 0.16s ease;
+}
+
+.st-example-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--nl-accent);
+}
+
+.st-example-img-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  background: #1e293b;
+}
+
+.st-example-img-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.st-example-badge {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.82);
+  color: #ffffff;
+  font-size: 0.65rem;
+  font-weight: 600;
+}
+
+.st-example-meta {
+  padding: 10px 12px;
+}
+
+.st-example-meta strong {
+  display: block;
+  font-size: 0.82rem;
+  color: var(--nl-ink);
+}
+
+.st-example-meta span {
+  font-size: 0.72rem;
+  color: var(--nl-muted);
+}
+
+/* Built-In Stock Art Strip */
+.st-art-strip {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.st-art-thumb {
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  overflow: hidden;
+  aspect-ratio: 4 / 3;
+  cursor: pointer;
+  background: var(--nl-surface-alt);
+}
+
+.st-art-thumb.is-active {
+  border-color: var(--nl-accent);
+}
+
+.st-art-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* Safety & Anti-Phishing Banner */
+.st-safety-ok {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--nl-accent-soft);
+  color: var(--nl-accent);
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.st-safety-warn {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fef2f2;
+  border: 1px solid rgba(220, 38, 38, 0.35);
+  color: #991b1b;
+  font-size: 0.76rem;
+  line-height: 1.45;
+}
+
 .st-modal-head {
   display: flex;
   align-items: center;

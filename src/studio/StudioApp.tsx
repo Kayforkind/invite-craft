@@ -1,13 +1,17 @@
 import React, { useEffect, useMemo, useState } from "react";
 import QRCode from "qrcode";
 import {
+  ArrowLeft,
+  ArrowRight,
   Check,
   Code2,
   Copy,
   Download,
   Eye,
   Github,
+  Images,
   Link2,
+  MapPin,
   Monitor,
   Moon,
   Palette,
@@ -16,6 +20,8 @@ import {
   RotateCcw,
   Send,
   Share2,
+  ShieldAlert,
+  ShieldCheck,
   Sliders,
   Smartphone,
   Sparkles,
@@ -37,22 +43,30 @@ import {
   type InviteConfig,
   type InviteFeatures,
   type LayoutTarget,
+  type MapDisplayMode,
   type MusicPreset,
   type ParticleStyle,
   type RsvpRecord,
   type ThemeId,
 } from "../../shared/schema";
+import { auditInviteContent, isAllowedMapUrl } from "../../shared/contentGuard";
+import {
+  resolveShowcaseUrl,
+  SHOWCASE_ARTWORK,
+  SHOWCASE_EXAMPLES,
+  type ShowcaseExample,
+} from "../../shared/showcaseCatalog";
 import { clonePreset, THEME_LIST, THEMES } from "../../shared/themes";
 import { encodeConfigToHash } from "../../shared/urlCodec";
-import { InviteRenderer } from "../engine/InviteRenderer";
+import { InviteRenderer, type InviteSectionId } from "../engine/InviteRenderer";
 import { generateStandaloneHtml } from "../engine/htmlExporter";
 import { processImageToWebp } from "../engine/webpProcessor";
 import { apiUrl } from "../lib/apiBase";
 import "../styles/studio.css";
 
 type StudioMode = "quick" | "custom";
-type CustomTab = "design" | "copy" | "events" | "media";
-type MobileTab = "theme" | "details" | "events" | "motion" | "preview";
+type CustomPageId = "cover" | "hero" | "date" | "events" | "story" | "venue";
+type MobileTab = "theme" | "details" | "events" | "preview";
 
 interface HostedState {
   slug: string;
@@ -61,7 +75,7 @@ interface HostedState {
   mode: "hosted" | "hash";
 }
 
-const STORAGE_DRAFT_KEY = "nl_invitecraft_draft_v1";
+const STORAGE_DRAFT_KEY = "nl_invitecraft_draft_v2";
 const STORAGE_HOSTED_KEY = "nl_invitecraft_hosted_v1";
 
 const OCCASION_OPTIONS = [
@@ -72,7 +86,8 @@ const OCCASION_OPTIONS = [
   "Birthday Gala",
   "Anniversary",
   "Graduation",
-  "Dinner Party",
+  "Festive Dinner",
+  "Founders Gala",
 ];
 
 const COVER_LABELS: Record<CoverStyle, string> = {
@@ -99,6 +114,63 @@ const PARTICLE_LABELS: Record<ParticleStyle, string> = {
   none: "None",
 };
 
+const CUSTOM_PAGES: Array<{ id: CustomPageId; step: number; label: string; section: InviteSectionId }> = [
+  { id: "cover", step: 1, label: "1. Cover & Style", section: "cover" },
+  { id: "hero", step: 2, label: "2. Hero & Art", section: "hero" },
+  { id: "date", step: 3, label: "3. Date & Timer", section: "date" },
+  { id: "events", step: 4, label: "4. Events & Maps", section: "events" },
+  { id: "story", step: 5, label: "5. Story & Gala", section: "story" },
+  { id: "venue", step: 6, label: "6. Maps & RSVP", section: "venue" },
+];
+
+const EXAMPLE_CATEGORIES = [
+  "All (12)",
+  "Weddings",
+  "Cultural & Festive",
+  "Showers & Birthdays",
+  "Galas & Milestones",
+] as const;
+
+const StockArtPicker: React.FC<{
+  selectedUrl: string;
+  onPick: (url: string) => void;
+  onUploadFile: (file: File | undefined) => void;
+  onClear?: () => void;
+}> = ({ selectedUrl, onPick, onUploadFile, onClear }) => (
+  <div style={{ marginTop: "4px" }}>
+    <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" }}>
+      <label className="st-small-btn" style={{ cursor: "pointer" }}>
+        <Upload size={12} /> Upload WebP/Photo
+        <input
+          type="file"
+          accept="image/*"
+          style={{ display: "none" }}
+          onChange={(e) => onUploadFile(e.target.files?.[0])}
+        />
+      </label>
+      {selectedUrl && onClear && (
+        <button type="button" className="st-small-btn" onClick={onClear}>
+          Clear Image
+        </button>
+      )}
+      <span className="st-card-sub">or pick curated artwork:</span>
+    </div>
+    <div className="st-art-strip">
+      {SHOWCASE_ARTWORK.map((art) => (
+        <button
+          key={art.id}
+          type="button"
+          title={art.label}
+          className={`st-art-thumb ${selectedUrl === art.src ? "is-active" : ""}`}
+          onClick={() => onPick(art.src)}
+        >
+          <img src={resolveShowcaseUrl(art.src)} alt={art.label} loading="lazy" />
+        </button>
+      ))}
+    </div>
+  </div>
+);
+
 export const StudioApp: React.FC = () => {
   const [config, setConfig] = useState<InviteConfig>(() => {
     try {
@@ -113,7 +185,7 @@ export const StudioApp: React.FC = () => {
   });
 
   const [studioMode, setStudioMode] = useState<StudioMode>("quick");
-  const [customTab, setCustomTab] = useState<CustomTab>("design");
+  const [customPage, setCustomPage] = useState<CustomPageId>("cover");
   const [mobileTab, setMobileTab] = useState<MobileTab>("theme");
   const [studioTheme, setStudioTheme] = useState<"bento" | "blueprint">("bento");
   const [coverResetKey, setCoverResetKey] = useState(0);
@@ -133,6 +205,8 @@ export const StudioApp: React.FC = () => {
   const [copiedLink, setCopiedLink] = useState(false);
 
   // Modals
+  const [examplesModalOpen, setExamplesModalOpen] = useState(false);
+  const [exampleCategory, setExampleCategory] = useState<(typeof EXAMPLE_CATEGORIES)[number]>("All (12)");
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [qrSvg, setQrSvg] = useState("");
   const [qrPngUrl, setQrPngUrl] = useState("");
@@ -149,7 +223,7 @@ export const StudioApp: React.FC = () => {
     try {
       localStorage.setItem(STORAGE_DRAFT_KEY, JSON.stringify(config));
     } catch {
-      // localStorage quota exceeded (e.g., big base64 photos) — safe to skip
+      // safe skip
     }
   }, [config]);
 
@@ -157,14 +231,31 @@ export const StudioApp: React.FC = () => {
     setToast(msg);
     window.setTimeout(() => {
       setToast((prev) => (prev === msg ? null : prev));
-    }, 3400);
+    }, 3600);
   };
 
-  // Current live share URL (hosted short URL if published, else instant zero-backend hash preview)
+  // Real-time anti-phishing & map-allowlist safety check
+  const safetyAudit = useMemo(
+    () => auditInviteContent(config, sanitizeSlug(customSlugInput) || undefined),
+    [config, customSlugInput]
+  );
+
+  const activePreviewSection: InviteSectionId | undefined = useMemo(() => {
+    if (studioMode !== "custom") return undefined;
+    return CUSTOM_PAGES.find((p) => p.id === customPage)?.section;
+  }, [studioMode, customPage]);
+
+  const filteredExamples = useMemo(() => {
+    if (exampleCategory === "All (12)") return SHOWCASE_EXAMPLES;
+    return SHOWCASE_EXAMPLES.filter((ex) => ex.category === exampleCategory);
+  }, [exampleCategory]);
+
   const effectiveShareUrl = useMemo(() => {
     if (hosted?.shareUrl) return hosted.shareUrl;
     const origin =
-      typeof window !== "undefined" ? `${window.location.origin}${window.location.pathname}` : "https://navigatorslab.com/invite/";
+      typeof window !== "undefined"
+        ? `${window.location.origin}${window.location.pathname}`
+        : "https://navigatorslab.com/invite/";
     const { hash } = encodeConfigToHash(config);
     return `${origin}${hash}`;
   }, [hosted, config]);
@@ -173,9 +264,9 @@ export const StudioApp: React.FC = () => {
     if (hosted?.mode === "hosted") {
       return hosted.shareUrl.replace(/^https?:\/\//, "");
     }
-    const slugPreview = sanitizeSlug(config.headline) || "your-invite";
+    const slugPreview = sanitizeSlug(customSlugInput || config.headline) || "your-invite";
     return `navigatorslab.com/invite/${slugPreview}`;
-  }, [hosted, config.headline]);
+  }, [hosted, customSlugInput, config.headline]);
 
   useEffect(() => {
     if (!qrModalOpen) return;
@@ -211,7 +302,7 @@ export const StudioApp: React.FC = () => {
     if (loadFullPreset) {
       setConfig(clonePreset(themeId));
       setCoverResetKey((k) => k + 1);
-      showToast(`Loaded "${THEMES[themeId].name}" preset`);
+      showToast(`Loaded "${THEMES[themeId].name}" sample template`);
       return;
     }
     const def = THEMES[themeId];
@@ -227,6 +318,13 @@ export const StudioApp: React.FC = () => {
     setCoverResetKey((k) => k + 1);
   };
 
+  const handleLoadExample = (example: ShowcaseExample) => {
+    setConfig(example.buildConfig());
+    setExamplesModalOpen(false);
+    setCoverResetKey((k) => k + 1);
+    showToast(`Loaded "${example.title}" — customize any page!`);
+  };
+
   const handleUploadPhoto = async (
     file: File | undefined,
     onDone: (url: string) => void
@@ -234,7 +332,6 @@ export const StudioApp: React.FC = () => {
     if (!file) return;
     try {
       const processed = await processImageToWebp(file);
-      // Try uploading to Worker R2 media endpoint first if running hosted; fallback cleanly to WebP data URI
       try {
         const res = await fetch(apiUrl("/upload"), {
           method: "POST",
@@ -250,7 +347,7 @@ export const StudioApp: React.FC = () => {
           }
         }
       } catch {
-        // Static / offline mode — embed compact WebP data URI directly
+        // Offline / static mode
       }
       onDone(processed.dataUrl);
       showToast(`Optimized to EXIF-stripped WebP (${Math.round(processed.bytes / 1024)} KB)`);
@@ -260,6 +357,11 @@ export const StudioApp: React.FC = () => {
   };
 
   const handlePublish = async () => {
+    if (!safetyAudit.ok) {
+      showToast(`Blocked by Safety Filter: ${safetyAudit.reasons[0] ?? "Review flagged fields."}`);
+      return;
+    }
+
     setPublishing(true);
     try {
       const desiredSlug = sanitizeSlug(customSlugInput || config.headline) || undefined;
@@ -295,14 +397,19 @@ export const StudioApp: React.FC = () => {
         setPublishModalOpen(true);
         showToast(isUpdate ? "Hosted link updated live!" : "Live invitation link published!");
         return;
+      } else {
+        const errBody = (await res.json().catch(() => ({}))) as { error?: string; reasons?: string[] };
+        if (res.status === 400 || res.status === 429) {
+          showToast(errBody.reasons?.[0] || errBody.error || "Publishing was blocked by safety checks.");
+          return;
+        }
       }
     } catch {
-      // Static / local Vite dev without Worker — graceful zero-backend hash link
+      // Static / offline mode fallback
     } finally {
       setPublishing(false);
     }
 
-    // Zero-backend static fallback
     const encoded = encodeConfigToHash(config);
     const origin = `${window.location.origin}${window.location.pathname}`;
     const hashUrl = `${origin}${encoded.hash}`;
@@ -316,7 +423,7 @@ export const StudioApp: React.FC = () => {
     setPublishModalOpen(true);
     showToast(
       encoded.strippedInlinePhotos
-        ? "Created zero-backend link (use Export HTML or hosted mode to keep uploaded photos)."
+        ? "Created zero-backend link (use Export HTML or hosted mode for custom uploaded photos)."
         : "Created instant zero-backend shareable link!"
     );
   };
@@ -328,11 +435,15 @@ export const StudioApp: React.FC = () => {
       showToast("Invitation link copied!");
       window.setTimeout(() => setCopiedLink(false), 2200);
     } catch {
-      showToast("Could not copy automatically — select the link in the Publish panel.");
+      showToast("Select and copy the link from the Publish dialog.");
     }
   };
 
   const handleExportHtml = () => {
+    if (!safetyAudit.ok) {
+      showToast(`Safety Filter: ${safetyAudit.reasons[0] ?? "Resolve flagged items before exporting."}`);
+      return;
+    }
     const html = generateStandaloneHtml(config);
     const blob = new Blob([html], { type: "text/html;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -403,6 +514,8 @@ export const StudioApp: React.FC = () => {
       dateLabel: "Sat · 13 Feb",
       timeLabel: "6:00 PM",
       venue: config.venueName,
+      mapsUrl: config.mapsUrl,
+      imageUrl: "/showcase/festive-diyas-dinner.webp",
       dressCode: "Festive Formal",
       dressColor: "#059669",
       cardBg: "#ECFDF5",
@@ -431,23 +544,33 @@ export const StudioApp: React.FC = () => {
       {
         id: `p-${Date.now().toString(36)}`,
         caption: "Favorite Moment",
-        subtitle: "2026",
-        imageUrl: "",
+        subtitle: "2027",
+        imageUrl: "/showcase/coastal-engagement.webp",
       },
     ]);
+  };
+
+  const pageIdx = CUSTOM_PAGES.findIndex((p) => p.id === customPage);
+  const goToNextPage = () => {
+    if (pageIdx < CUSTOM_PAGES.length - 1) {
+      const next = CUSTOM_PAGES[pageIdx + 1];
+      if (next) setCustomPage(next.id);
+    }
+  };
+  const goToPrevPage = () => {
+    if (pageIdx > 0) {
+      const prev = CUSTOM_PAGES[pageIdx - 1];
+      if (prev) setCustomPage(prev.id);
+    }
   };
 
   const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(
     `You're invited to ${config.headline} (${config.occasion})! Open your interactive invite here: ${effectiveShareUrl}`
   )}`;
 
-  const showQuickThemeCard = studioMode === "quick" && (mobileTab === "theme" || typeof window === "undefined" || window.innerWidth > 900);
-  const showQuickDetailsCard = studioMode === "quick";
-  const showQuickMagicCard = studioMode === "quick";
-
   return (
     <div className="st-shell">
-      {/* Top Studio Header Bar (Matches Plate 3) */}
+      {/* Top Studio Header Bar */}
       <header className="st-topbar">
         <div className="st-brand-group">
           <a className="st-brand-link" href="https://navigatorslab.com/">
@@ -476,7 +599,7 @@ export const StudioApp: React.FC = () => {
           </a>
         </div>
 
-        {/* Mode Switcher: Quick Auto vs Full Custom */}
+        {/* Mode Switcher: Quick Auto vs Full Custom Multi-Page */}
         <div className="st-segmented" role="group" aria-label="Creation Mode">
           <button
             type="button"
@@ -492,7 +615,7 @@ export const StudioApp: React.FC = () => {
             onClick={() => setStudioMode("custom")}
           >
             <Sliders size={14} />
-            Full Custom
+            All Pages Custom
           </button>
         </div>
 
@@ -511,13 +634,6 @@ export const StudioApp: React.FC = () => {
                 type="button"
                 className={`st-seg-btn ${config.layoutTarget === id ? "is-active" : ""}`}
                 onClick={() => updateConfig("layoutTarget", id as LayoutTarget)}
-                title={
-                  id === "auto"
-                    ? "Auto-adjusts to Phone on mobile and 2-column Editorial on Desktop"
-                    : id === "mobile"
-                    ? "Mobile-first card on all devices"
-                    : "Desktop widescreen editorial (still auto-adapts on small phones)"
-                }
               >
                 <Icon size={13} />
                 {label}
@@ -538,7 +654,7 @@ export const StudioApp: React.FC = () => {
           <button
             type="button"
             className="st-publish-btn"
-            disabled={publishing}
+            disabled={publishing || !safetyAudit.ok}
             onClick={() => void handlePublish()}
           >
             <Send size={14} />
@@ -553,269 +669,280 @@ export const StudioApp: React.FC = () => {
       >
         {/* LEFT SIDEBAR: Modular Bento Controls */}
         <aside className="st-sidebar" aria-label="Invitation editor controls">
+          {/* Real-Time Safety & Anti-Phishing Shield Status */}
+          {!safetyAudit.ok ? (
+            <div className="st-safety-warn" role="alert">
+              <div style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: 700, marginBottom: "4px" }}>
+                <ShieldAlert size={15} />
+                Safety Filter Blocked Flagged Content
+              </div>
+              <ul style={{ margin: "4px 0 0", paddingLeft: "18px" }}>
+                {safetyAudit.reasons.slice(0, 3).map((r) => (
+                  <li key={r}>{r}</li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <div className="st-safety-ok">
+              <ShieldCheck size={15} />
+              <span>Anti-Phishing &amp; Verified Maps Shield Active</span>
+            </div>
+          )}
+
           {studioMode === "quick" ? (
             <>
-              {/* Bento Card 1: Choose Theme */}
-              {showQuickThemeCard && (
-                <section className="st-bento-card">
-                  <div className="st-card-head">
-                    <h2 className="st-card-title">Choose Theme</h2>
-                    <span className="st-card-sub">Click to style · 2× to load sample</span>
-                  </div>
-                  <div className="st-theme-grid">
-                    {THEME_LIST.map((t) => {
-                      const active = config.themeId === t.id;
-                      return (
-                        <button
-                          key={t.id}
-                          type="button"
-                          className={`st-theme-tile ${active ? "is-selected" : ""}`}
-                          onClick={() => handleSelectTheme(t.id, false)}
-                          onDoubleClick={() => handleSelectTheme(t.id, true)}
-                          title={`${t.name} — ${t.bestFor} (double-click to load sample event copy)`}
-                        >
-                          <div
-                            className="st-theme-thumb"
-                            style={{
-                              background: `linear-gradient(155deg, ${t.palette.coverBg}, ${t.palette.coverBgAlt})`,
-                              color: t.palette.coverInk,
-                            }}
-                          >
-                            {t.id === "crimson-folio"
-                              ? "A&A"
-                              : t.id === "ivory-wax"
-                              ? "C&J"
-                              : t.id === "emerald-arch"
-                              ? "Z&A"
-                              : t.id === "botanical-garden"
-                              ? "✿"
-                              : "XXX"}
-                          </div>
-                          <span className="st-theme-name">{t.name}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div style={{ marginTop: "10px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <span className="st-card-sub">{THEMES[config.themeId].bestFor}</span>
-                    <button
-                      type="button"
-                      className="st-small-btn"
-                      onClick={() => handleSelectTheme(config.themeId, true)}
-                    >
-                      Load Sample Copy
-                    </button>
-                  </div>
-                </section>
-              )}
-
-              {/* Bento Card 2: Quick Details */}
-              {showQuickDetailsCard && (
-                <section className="st-bento-card">
-                  <div className="st-card-head">
-                    <h2 className="st-card-title">Quick Details</h2>
-                    <span className="st-card-sub">Live updates instantly</span>
-                  </div>
-                  <div className="st-field-stack">
-                    <div className="st-field-row">
-                      <label className="st-label">
-                        Occasion
-                        <select
-                          className="st-select"
-                          value={config.occasion}
-                          onChange={(e) => updateConfig("occasion", e.target.value)}
-                        >
-                          {OCCASION_OPTIONS.map((opt) => (
-                            <option key={opt} value={opt}>
-                              {opt}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="st-label">
-                        Crest Monogram
-                        <input
-                          className="st-input"
-                          value={config.monogram}
-                          maxLength={10}
-                          onChange={(e) => updateConfig("monogram", e.target.value)}
-                          placeholder="A & A"
-                        />
-                      </label>
-                    </div>
-
-                    <label className="st-label">
-                      Couple / Host Headline
-                      <input
-                        className="st-input"
-                        value={config.headline}
-                        maxLength={80}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          updateConfig("headline", val);
-                        }}
-                        placeholder="Aarav & Ananya"
-                      />
-                    </label>
-
-                    <div className="st-field-row">
-                      <label className="st-label">
-                        Partner / Host 1
-                        <input
-                          className="st-input"
-                          value={config.partnerOne}
-                          maxLength={50}
-                          onChange={(e) => updateConfig("partnerOne", e.target.value)}
-                          placeholder="Aarav"
-                        />
-                      </label>
-                      <label className="st-label">
-                        Partner 2 (optional)
-                        <input
-                          className="st-input"
-                          value={config.partnerTwo}
-                          maxLength={50}
-                          onChange={(e) => updateConfig("partnerTwo", e.target.value)}
-                          placeholder="Ananya"
-                        />
-                      </label>
-                    </div>
-
-                    <label className="st-label">
-                      Event Date &amp; Time
-                      <input
-                        type="datetime-local"
-                        className="st-input"
-                        value={config.eventDateIso}
-                        onChange={(e) => {
-                          if (e.target.value) updateConfig("eventDateIso", e.target.value);
-                        }}
-                      />
-                    </label>
-
-                    <label className="st-label">
-                      Venue Name
-                      <input
-                        className="st-input"
-                        value={config.venueName}
-                        maxLength={100}
-                        onChange={(e) => updateConfig("venueName", e.target.value)}
-                        placeholder="Raj Vilas Palace"
-                      />
-                    </label>
-
-                    <label className="st-label">
-                      Venue Address
-                      <input
-                        className="st-input"
-                        value={config.venueAddress}
-                        maxLength={220}
-                        onChange={(e) => updateConfig("venueAddress", e.target.value)}
-                        placeholder="Amer Road, Jaipur"
-                      />
-                    </label>
-                  </div>
-                </section>
-              )}
-
-              {/* Bento Card 3: Interactive Magic Toggles (Matches Plate 3) */}
-              {showQuickMagicCard && (
-                <section className="st-bento-card">
-                  <div className="st-card-head">
-                    <h2 className="st-card-title">Interactive Magic</h2>
-                    <button
-                      type="button"
-                      className="st-small-btn"
-                      onClick={() => setStudioMode("custom")}
-                    >
-                      Customize All →
-                    </button>
-                  </div>
-                  <div className="st-toggle-list">
-                    {(
-                      [
-                        { key: "coverReveal", label: "Book / Wax Seal Cover" },
-                        { key: "tasselPull", label: "Pull-to-Reveal Silk Tassel" },
-                        { key: "eventsDeck", label: "Swipeable Events & Dress Code" },
-                        { key: "photoStory", label: "Arched Photo Story Gallery" },
-                        { key: "venueMap", label: "1-Tap Maps & Calendar" },
-                        { key: "rsvpForm", label: "Live RSVP & Ambient Music" },
-                        { key: "particles", label: "Floating Petals / Gold Dust" },
-                      ] as const
-                    ).map(({ key, label }) => {
-                      const on = config.features[key];
-                      return (
+              {/* Bento Card 1: 12 Rich Examples + 5 Tactile Themes */}
+              <section className="st-bento-card">
+                <div className="st-card-head">
+                  <h2 className="st-card-title">Choose Theme &amp; Examples</h2>
+                  <button
+                    type="button"
+                    className="st-small-btn"
+                    onClick={() => setExamplesModalOpen(true)}
+                  >
+                    <Images size={13} /> 12 Examples
+                  </button>
+                </div>
+                <div className="st-theme-grid">
+                  {THEME_LIST.map((t) => {
+                    const active = config.themeId === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        className={`st-theme-tile ${active ? "is-selected" : ""}`}
+                        onClick={() => handleSelectTheme(t.id, false)}
+                        onDoubleClick={() => handleSelectTheme(t.id, true)}
+                        title={`${t.name} — ${t.bestFor} (double-click to load sample copy)`}
+                      >
                         <div
-                          key={key}
-                          className="st-toggle-row"
-                          onClick={() => {
-                            if (key === "venueMap") {
-                              setConfig((prev) => ({
-                                ...prev,
-                                features: {
-                                  ...prev.features,
-                                  venueMap: !on,
-                                  addToCalendar: !on,
-                                },
-                              }));
-                            } else if (key === "rsvpForm") {
-                              setConfig((prev) => ({
-                                ...prev,
-                                features: {
-                                  ...prev.features,
-                                  rsvpForm: !on,
-                                  ambientMusic: !on,
-                                },
-                              }));
-                            } else {
-                              toggleFeature(key);
-                            }
+                          className="st-theme-thumb"
+                          style={{
+                            background: `linear-gradient(155deg, ${t.palette.coverBg}, ${t.palette.coverBgAlt})`,
+                            color: t.palette.coverInk,
                           }}
                         >
-                          <span>{label}</span>
-                          <button
-                            type="button"
-                            role="switch"
-                            aria-checked={on}
-                            aria-label={label}
-                            className={`st-switch ${on ? "is-on" : ""}`}
-                          />
+                          {t.id === "crimson-folio"
+                            ? "A&A"
+                            : t.id === "ivory-wax"
+                            ? "C&J"
+                            : t.id === "emerald-arch"
+                            ? "Z&A"
+                            : t.id === "botanical-garden"
+                            ? "✿"
+                            : "XXX"}
                         </div>
-                      );
-                    })}
+                        <span className="st-theme-name">{t.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div style={{ marginTop: "10px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+                  <span className="st-card-sub">{THEMES[config.themeId].bestFor}</span>
+                  <button
+                    type="button"
+                    className="st-small-btn"
+                    onClick={() => handleSelectTheme(config.themeId, true)}
+                  >
+                    Load Sample
+                  </button>
+                </div>
+              </section>
+
+              {/* Bento Card 2: Quick Details + Google Maps */}
+              <section className="st-bento-card">
+                <div className="st-card-head">
+                  <h2 className="st-card-title">Quick Details &amp; Venue Map</h2>
+                  <span className="st-card-sub">Live preview</span>
+                </div>
+                <div className="st-field-stack">
+                  <div className="st-field-row">
+                    <label className="st-label">
+                      Occasion
+                      <select
+                        className="st-select"
+                        value={config.occasion}
+                        onChange={(e) => updateConfig("occasion", e.target.value)}
+                      >
+                        {OCCASION_OPTIONS.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="st-label">
+                      Crest Monogram
+                      <input
+                        className="st-input"
+                        value={config.monogram}
+                        maxLength={10}
+                        onChange={(e) => updateConfig("monogram", e.target.value)}
+                        placeholder="A & A"
+                      />
+                    </label>
                   </div>
-                </section>
-              )}
+
+                  <label className="st-label">
+                    Couple / Host Headline
+                    <input
+                      className="st-input"
+                      value={config.headline}
+                      maxLength={80}
+                      onChange={(e) => updateConfig("headline", e.target.value)}
+                      placeholder="Aarav & Ananya"
+                    />
+                  </label>
+
+                  <div className="st-field-row">
+                    <label className="st-label">
+                      Partner / Host 1
+                      <input
+                        className="st-input"
+                        value={config.partnerOne}
+                        maxLength={50}
+                        onChange={(e) => updateConfig("partnerOne", e.target.value)}
+                      />
+                    </label>
+                    <label className="st-label">
+                      Partner 2 (optional)
+                      <input
+                        className="st-input"
+                        value={config.partnerTwo}
+                        maxLength={50}
+                        onChange={(e) => updateConfig("partnerTwo", e.target.value)}
+                      />
+                    </label>
+                  </div>
+
+                  <label className="st-label">
+                    Event Date &amp; Time (Powers Timer &amp; Calendar)
+                    <input
+                      type="datetime-local"
+                      className="st-input"
+                      value={config.eventDateIso}
+                      onChange={(e) => {
+                        if (e.target.value) updateConfig("eventDateIso", e.target.value);
+                      }}
+                    />
+                  </label>
+
+                  <label className="st-label">
+                    Venue Name
+                    <input
+                      className="st-input"
+                      value={config.venueName}
+                      maxLength={100}
+                      onChange={(e) => updateConfig("venueName", e.target.value)}
+                    />
+                  </label>
+
+                  <label className="st-label">
+                    Venue Address (Powers Live Google Map)
+                    <input
+                      className="st-input"
+                      value={config.venueAddress}
+                      maxLength={220}
+                      onChange={(e) => updateConfig("venueAddress", e.target.value)}
+                    />
+                  </label>
+
+                  <label className="st-label">
+                    Google Maps Share Link (Verified Map Hosts Only)
+                    <input
+                      className="st-input"
+                      value={config.mapsUrl}
+                      onChange={(e) => updateConfig("mapsUrl", e.target.value)}
+                      placeholder="https://maps.google.com/?q=..."
+                    />
+                  </label>
+                </div>
+              </section>
+
+              {/* Bento Card 3: Interactive Magic + Jump to Multi-Page Customizer */}
+              <section className="st-bento-card">
+                <div className="st-card-head">
+                  <h2 className="st-card-title">Interactive Magic</h2>
+                  <button
+                    type="button"
+                    className="st-small-btn"
+                    onClick={() => {
+                      setStudioMode("custom");
+                      setCustomPage("events");
+                    }}
+                  >
+                    Customize All 6 Pages →
+                  </button>
+                </div>
+                <div className="st-toggle-list">
+                  {(
+                    [
+                      { key: "coverReveal", label: "Book / Wax Seal Cover" },
+                      { key: "tasselPull", label: "Pull-to-Reveal Silk Tassel" },
+                      { key: "eventsDeck", label: "Events Deck + Photos + Maps" },
+                      { key: "photoStory", label: "Arched Photo Story Gallery" },
+                      { key: "venueMap", label: "Live Google Maps & Calendar" },
+                      { key: "rsvpForm", label: "Live RSVP & Ambient Music" },
+                      { key: "particles", label: "Floating Petals / Gold Dust" },
+                    ] as const
+                  ).map(({ key, label }) => {
+                    const on = config.features[key];
+                    return (
+                      <div
+                        key={key}
+                        className="st-toggle-row"
+                        onClick={() => {
+                          if (key === "venueMap") {
+                            setConfig((prev) => ({
+                              ...prev,
+                              features: { ...prev.features, venueMap: !on, addToCalendar: !on },
+                            }));
+                          } else if (key === "rsvpForm") {
+                            setConfig((prev) => ({
+                              ...prev,
+                              features: { ...prev.features, rsvpForm: !on, ambientMusic: !on },
+                            }));
+                          } else {
+                            toggleFeature(key);
+                          }
+                        }}
+                      >
+                        <span>{label}</span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={on}
+                          aria-label={label}
+                          className={`st-switch ${on ? "is-on" : ""}`}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
             </>
           ) : (
-            /* FULL CUSTOM STUDIO MODE */
+            /* GUIDED 6-PAGE FULL CUSTOMIZER (Live-syncs Preview to Every Page!) */
             <>
-              <div className="st-subtabs" role="tablist" aria-label="Full customization tabs">
-                {(
-                  [
-                    { id: "design", label: "Design & Motion" },
-                    { id: "copy", label: "Copy & Hero" },
-                    { id: "events", label: `Events (${config.events.length})` },
-                    { id: "media", label: "Photos & RSVP" },
-                  ] as const
-                ).map((tab) => (
+              <div className="st-page-stepper" role="tablist" aria-label="Invitation pages">
+                {CUSTOM_PAGES.map((p) => (
                   <button
-                    key={tab.id}
+                    key={p.id}
                     type="button"
                     role="tab"
-                    aria-selected={customTab === tab.id}
-                    className={`st-subtab ${customTab === tab.id ? "is-active" : ""}`}
-                    onClick={() => setCustomTab(tab.id)}
+                    aria-selected={customPage === p.id}
+                    className={`st-page-pill ${customPage === p.id ? "is-active" : ""}`}
+                    onClick={() => setCustomPage(p.id)}
                   >
-                    {tab.label}
+                    {p.label}
                   </button>
                 ))}
               </div>
 
-              {customTab === "design" && (
+              {customPage === "cover" && (
                 <section className="st-bento-card">
                   <div className="st-card-head">
-                    <h2 className="st-card-title">Visual Style &amp; Animations</h2>
+                    <h2 className="st-card-title">Page 1 · Cover, Theme &amp; Colors</h2>
                     <button
                       type="button"
                       className="st-small-btn"
@@ -842,7 +969,24 @@ export const StudioApp: React.FC = () => {
                         ))}
                       </select>
                     </label>
-
+                    <div className="st-field-row">
+                      <label className="st-label">
+                        Cover Subtitle
+                        <input
+                          className="st-input"
+                          value={config.coverSubtitle}
+                          onChange={(e) => updateConfig("coverSubtitle", e.target.value)}
+                        />
+                      </label>
+                      <label className="st-label">
+                        Cover Button CTA
+                        <input
+                          className="st-input"
+                          value={config.coverCta}
+                          onChange={(e) => updateConfig("coverCta", e.target.value)}
+                        />
+                      </label>
+                    </div>
                     <div className="st-field-row">
                       <label className="st-label">
                         Floating Particles
@@ -873,27 +1017,13 @@ export const StudioApp: React.FC = () => {
                         </select>
                       </label>
                     </div>
-
-                    <label className="st-label">
-                      Viewer Responsive Format
-                      <select
-                        className="st-select"
-                        value={config.layoutTarget}
-                        onChange={(e) => updateConfig("layoutTarget", e.target.value as LayoutTarget)}
-                      >
-                        <option value="auto">Auto-Responsive (Phone + Desktop Editorial)</option>
-                        <option value="mobile">Cell-Phone Card Centered on All Devices</option>
-                        <option value="desktop">Desktop Editorial Priority (Auto-Adapts on Phones)</option>
-                      </select>
-                    </label>
-
                     <div className="st-field-row">
                       <label className="st-label">
                         Primary Color
                         <input
                           type="color"
                           className="st-input"
-                          style={{ height: "38px", padding: "3px" }}
+                          style={{ height: "36px", padding: "3px" }}
                           value={config.customPalette.primary ?? THEMES[config.themeId].palette.primary}
                           onChange={(e) =>
                             updateConfig("customPalette", {
@@ -908,7 +1038,7 @@ export const StudioApp: React.FC = () => {
                         <input
                           type="color"
                           className="st-input"
-                          style={{ height: "38px", padding: "3px" }}
+                          style={{ height: "36px", padding: "3px" }}
                           value={config.customPalette.accent ?? THEMES[config.themeId].palette.accent}
                           onChange={(e) =>
                             updateConfig("customPalette", {
@@ -919,47 +1049,14 @@ export const StudioApp: React.FC = () => {
                         />
                       </label>
                     </div>
-
-                    <div className="st-field-row">
-                      <label className="st-label">
-                        Paper Surface
-                        <input
-                          type="color"
-                          className="st-input"
-                          style={{ height: "38px", padding: "3px" }}
-                          value={config.customPalette.surface ?? THEMES[config.themeId].palette.surface}
-                          onChange={(e) =>
-                            updateConfig("customPalette", {
-                              ...config.customPalette,
-                              surface: e.target.value,
-                            })
-                          }
-                        />
-                      </label>
-                      <label className="st-label">
-                        Body Ink
-                        <input
-                          type="color"
-                          className="st-input"
-                          style={{ height: "38px", padding: "3px" }}
-                          value={config.customPalette.ink ?? THEMES[config.themeId].palette.ink}
-                          onChange={(e) =>
-                            updateConfig("customPalette", {
-                              ...config.customPalette,
-                              ink: e.target.value,
-                            })
-                          }
-                        />
-                      </label>
-                    </div>
                   </div>
                 </section>
               )}
 
-              {customTab === "copy" && (
+              {customPage === "hero" && (
                 <section className="st-bento-card">
                   <div className="st-card-head">
-                    <h2 className="st-card-title">Invitation Copy &amp; Hero</h2>
+                    <h2 className="st-card-title">Page 2 · Hero Arch &amp; Backdrop Art</h2>
                   </div>
                   <div className="st-field-stack">
                     <label className="st-label">
@@ -995,67 +1092,87 @@ export const StudioApp: React.FC = () => {
                         onChange={(e) => updateConfig("invitationLine", e.target.value)}
                       />
                     </label>
+                    <div className="st-label">
+                      Hero Arch Background Photo (EXIF-Stripped WebP or Curated Art)
+                      <StockArtPicker
+                        selectedUrl={config.heroPhotoUrl}
+                        onPick={(src) => updateConfig("heroPhotoUrl", src)}
+                        onUploadFile={(f) => void handleUploadPhoto(f, (url) => updateConfig("heroPhotoUrl", url))}
+                        onClear={() => updateConfig("heroPhotoUrl", "")}
+                      />
+                    </div>
+                  </div>
+                </section>
+              )}
+
+              {customPage === "date" && (
+                <section className="st-bento-card">
+                  <div className="st-card-head">
+                    <h2 className="st-card-title">Page 3 · Save the Date, Timer &amp; Calendar</h2>
+                  </div>
+                  <div className="st-field-stack">
+                    <label className="st-label">
+                      Event Date &amp; Time (Drives Live Countdown Timer)
+                      <input
+                        type="datetime-local"
+                        className="st-input"
+                        value={config.eventDateIso}
+                        onChange={(e) => {
+                          if (e.target.value) updateConfig("eventDateIso", e.target.value);
+                        }}
+                      />
+                    </label>
                     <div className="st-field-row">
                       <label className="st-label">
-                        Cover Subtitle
+                        Duration (Hours)
                         <input
+                          type="number"
+                          min={1}
+                          max={72}
                           className="st-input"
-                          value={config.coverSubtitle}
-                          onChange={(e) => updateConfig("coverSubtitle", e.target.value)}
+                          value={config.eventDurationHours}
+                          onChange={(e) =>
+                            updateConfig("eventDurationHours", Math.max(1, Math.min(72, Number(e.target.value) || 4)))
+                          }
                         />
                       </label>
                       <label className="st-label">
-                        Cover Button Label
+                        Scroll Heading
                         <input
                           className="st-input"
-                          value={config.coverCta}
-                          onChange={(e) => updateConfig("coverCta", e.target.value)}
+                          value={config.revealTitle}
+                          onChange={(e) => updateConfig("revealTitle", e.target.value)}
                         />
                       </label>
                     </div>
                     <label className="st-label">
-                      Ceremony Time &amp; Note (inside Tassel Scroll)
+                      Tassel Drag Hint
+                      <input
+                        className="st-input"
+                        value={config.revealSubtitle}
+                        onChange={(e) => updateConfig("revealSubtitle", e.target.value)}
+                      />
+                    </label>
+                    <label className="st-label">
+                      Ceremony Time &amp; Venue Note (Inside Unrolled Scroll)
                       <input
                         className="st-input"
                         value={config.ceremonyNote}
                         onChange={(e) => updateConfig("ceremonyNote", e.target.value)}
                       />
                     </label>
-                    <label className="st-label">
-                      Hero Arch Background Photo (EXIF-Stripped WebP)
-                      <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                        <label className="st-small-btn" style={{ cursor: "pointer" }}>
-                          <Upload size={13} /> Upload Photo
-                          <input
-                            type="file"
-                            accept="image/*"
-                            style={{ display: "none" }}
-                            onChange={(e) =>
-                              void handleUploadPhoto(e.target.files?.[0], (url) =>
-                                updateConfig("heroPhotoUrl", url)
-                              )
-                            }
-                          />
-                        </label>
-                        {config.heroPhotoUrl && (
-                          <button
-                            type="button"
-                            className="st-small-btn"
-                            onClick={() => updateConfig("heroPhotoUrl", "")}
-                          >
-                            Remove
-                          </button>
-                        )}
-                      </div>
-                    </label>
+                    <div className="st-card-sub" style={{ lineHeight: 1.5 }}>
+                      Guests get <strong>Google Calendar</strong>, <strong>Outlook Web</strong>, and an{" "}
+                      <strong>Apple / Outlook `.ics`</strong> download with built-in 24-hour &amp; 2-hour phone alerts.
+                    </div>
                   </div>
                 </section>
               )}
 
-              {customTab === "events" && (
+              {customPage === "events" && (
                 <section className="st-bento-card">
                   <div className="st-card-head">
-                    <h2 className="st-card-title">Swipeable Festivities &amp; Dress Codes</h2>
+                    <h2 className="st-card-title">Page 4 · Events, Photos &amp; Event Maps</h2>
                     <button type="button" className="st-small-btn" onClick={handleAddEvent}>
                       <Plus size={13} /> Add Event
                     </button>
@@ -1073,7 +1190,7 @@ export const StudioApp: React.FC = () => {
                       <div key={ev.id} className="st-item-card">
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                           <strong style={{ fontSize: "0.78rem" }}>
-                            Card {idx + 1}: {ev.title}
+                            Event {idx + 1}: {ev.title}
                           </strong>
                           <button
                             type="button"
@@ -1124,8 +1241,19 @@ export const StudioApp: React.FC = () => {
                           className="st-input"
                           value={ev.venue}
                           onChange={(e) => handleUpdateEvent(idx, { venue: e.target.value })}
-                          placeholder="Venue room / garden"
+                          placeholder="Event venue room or address"
                         />
+                        <label className="st-label">
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                            <MapPin size={12} /> Per-Event Google Maps Link (optional)
+                          </span>
+                          <input
+                            className="st-input"
+                            value={ev.mapsUrl}
+                            onChange={(e) => handleUpdateEvent(idx, { mapsUrl: e.target.value })}
+                            placeholder="https://maps.google.com/?q=..."
+                          />
+                        </label>
                         <div className="st-field-row">
                           <input
                             className="st-input"
@@ -1139,16 +1267,27 @@ export const StudioApp: React.FC = () => {
                               title="Dress swatch color"
                               value={ev.dressColor}
                               onChange={(e) => handleUpdateEvent(idx, { dressColor: e.target.value })}
-                              style={{ width: "34px", height: "34px", border: "none", background: "transparent" }}
+                              style={{ width: "32px", height: "32px", border: "none", background: "transparent" }}
                             />
                             <input
                               type="color"
-                              title="Card background color"
+                              title="Card background"
                               value={ev.cardBg}
                               onChange={(e) => handleUpdateEvent(idx, { cardBg: e.target.value })}
-                              style={{ width: "34px", height: "34px", border: "none", background: "transparent" }}
+                              style={{ width: "32px", height: "32px", border: "none", background: "transparent" }}
                             />
                           </div>
+                        </div>
+                        <div className="st-label">
+                          Event Card Photo
+                          <StockArtPicker
+                            selectedUrl={ev.imageUrl}
+                            onPick={(src) => handleUpdateEvent(idx, { imageUrl: src })}
+                            onUploadFile={(f) =>
+                              void handleUploadPhoto(f, (url) => handleUpdateEvent(idx, { imageUrl: url }))
+                            }
+                            onClear={() => handleUpdateEvent(idx, { imageUrl: "" })}
+                          />
                         </div>
                       </div>
                     ))}
@@ -1156,15 +1295,23 @@ export const StudioApp: React.FC = () => {
                 </section>
               )}
 
-              {customTab === "media" && (
+              {customPage === "story" && (
                 <section className="st-bento-card">
                   <div className="st-card-head">
-                    <h2 className="st-card-title">Photos, Highlight &amp; Map / RSVP</h2>
+                    <h2 className="st-card-title">Page 5 · Photo Story &amp; Reception Card</h2>
                     <button type="button" className="st-small-btn" onClick={handleAddStoryPhoto}>
                       <Plus size={13} /> Add Photo
                     </button>
                   </div>
                   <div className="st-field-stack">
+                    <label className="st-label">
+                      Photo Story Heading
+                      <input
+                        className="st-input"
+                        value={config.storyHeading}
+                        onChange={(e) => updateConfig("storyHeading", e.target.value)}
+                      />
+                    </label>
                     {config.storyPhotos.map((photo, idx) => (
                       <div key={photo.id} className="st-item-card">
                         <div className="st-field-row">
@@ -1191,45 +1338,46 @@ export const StudioApp: React.FC = () => {
                             }}
                           />
                         </div>
-                        <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                          <label className="st-small-btn" style={{ cursor: "pointer" }}>
-                            <Upload size={13} /> {photo.imageUrl ? "Replace WebP" : "Upload Photo"}
-                            <input
-                              type="file"
-                              accept="image/*"
-                              style={{ display: "none" }}
-                              onChange={(e) =>
-                                void handleUploadPhoto(e.target.files?.[0], (url) => {
-                                  const next = config.storyPhotos.map((p, i) =>
-                                    i === idx ? { ...p, imageUrl: url } : p
-                                  );
-                                  updateConfig("storyPhotos", next);
-                                })
-                              }
-                            />
-                          </label>
-                          <button
-                            type="button"
-                            className="st-small-btn"
-                            onClick={() =>
-                              updateConfig(
-                                "storyPhotos",
-                                config.storyPhotos.filter((_, i) => i !== idx)
-                              )
-                            }
-                          >
-                            Remove
-                          </button>
-                        </div>
+                        <StockArtPicker
+                          selectedUrl={photo.imageUrl}
+                          onPick={(src) => {
+                            const next = config.storyPhotos.map((p, i) =>
+                              i === idx ? { ...p, imageUrl: src } : p
+                            );
+                            updateConfig("storyPhotos", next);
+                          }}
+                          onUploadFile={(f) =>
+                            void handleUploadPhoto(f, (url) => {
+                              const next = config.storyPhotos.map((p, i) =>
+                                i === idx ? { ...p, imageUrl: url } : p
+                              );
+                              updateConfig("storyPhotos", next);
+                            })
+                          }
+                          onClear={() =>
+                            updateConfig(
+                              "storyPhotos",
+                              config.storyPhotos.filter((_, i) => i !== idx)
+                            )
+                          }
+                        />
                       </div>
                     ))}
 
                     <label className="st-label">
-                      Highlight Card Title (e.g., Grand Reception)
+                      Highlight Reception / Gala Title
                       <input
                         className="st-input"
                         value={config.highlightTitle}
                         onChange={(e) => updateConfig("highlightTitle", e.target.value)}
+                      />
+                    </label>
+                    <label className="st-label">
+                      Highlight Date &amp; Time
+                      <input
+                        className="st-input"
+                        value={config.highlightDate}
+                        onChange={(e) => updateConfig("highlightDate", e.target.value)}
                       />
                     </label>
                     <label className="st-label">
@@ -1240,13 +1388,90 @@ export const StudioApp: React.FC = () => {
                         onChange={(e) => updateConfig("highlightDetails", e.target.value)}
                       />
                     </label>
+                    <div className="st-label">
+                      Highlight Card Backdrop Image
+                      <StockArtPicker
+                        selectedUrl={config.highlightImageUrl}
+                        onPick={(src) => updateConfig("highlightImageUrl", src)}
+                        onUploadFile={(f) =>
+                          void handleUploadPhoto(f, (url) => updateConfig("highlightImageUrl", url))
+                        }
+                        onClear={() => updateConfig("highlightImageUrl", "")}
+                      />
+                    </div>
+                  </div>
+                </section>
+              )}
+
+              {customPage === "venue" && (
+                <section className="st-bento-card">
+                  <div className="st-card-head">
+                    <h2 className="st-card-title">Page 6 · Google Maps, RSVP &amp; Share Slug</h2>
+                  </div>
+                  <div className="st-field-stack">
                     <label className="st-label">
-                      Google Maps Direct Link (optional — auto-generated from address if blank)
+                      Map Visual Style
+                      <select
+                        className="st-select"
+                        value={config.mapDisplayMode}
+                        onChange={(e) => updateConfig("mapDisplayMode", e.target.value as MapDisplayMode)}
+                      >
+                        <option value="embed">Live Interactive Google Maps Embed (Recommended)</option>
+                        <option value="illustrated">Minimalist Illustrated Route Card</option>
+                      </select>
+                    </label>
+                    <label className="st-label">
+                      Venue Name
+                      <input
+                        className="st-input"
+                        value={config.venueName}
+                        onChange={(e) => updateConfig("venueName", e.target.value)}
+                      />
+                    </label>
+                    <label className="st-label">
+                      Full Street Address
+                      <input
+                        className="st-input"
+                        value={config.venueAddress}
+                        onChange={(e) => updateConfig("venueAddress", e.target.value)}
+                      />
+                    </label>
+                    <label className="st-label">
+                      Google Maps / Apple Maps Link
                       <input
                         className="st-input"
                         value={config.mapsUrl}
                         onChange={(e) => updateConfig("mapsUrl", e.target.value)}
                         placeholder="https://maps.google.com/?q=..."
+                      />
+                      {config.mapsUrl && (
+                        <span
+                          style={{
+                            fontSize: "0.7rem",
+                            color: isAllowedMapUrl(config.mapsUrl) ? "#059669" : "#b91c1c",
+                          }}
+                        >
+                          {isAllowedMapUrl(config.mapsUrl)
+                            ? "✓ Verified navigation link (Google/Apple/OSM/Waze)"
+                            : "✗ Blocked: Only verified map provider domains are allowed"}
+                        </span>
+                      )}
+                    </label>
+                    <label className="st-label">
+                      Parking / Arrival Note (optional)
+                      <input
+                        className="st-input"
+                        value={config.venueArrivalNote}
+                        onChange={(e) => updateConfig("venueArrivalNote", e.target.value)}
+                        placeholder="Valet parking at Main Gate..."
+                      />
+                    </label>
+                    <label className="st-label">
+                      RSVP Prompt
+                      <input
+                        className="st-input"
+                        value={config.rsvpPrompt}
+                        onChange={(e) => updateConfig("rsvpPrompt", e.target.value)}
                       />
                     </label>
                     <label className="st-label">
@@ -1258,7 +1483,7 @@ export const StudioApp: React.FC = () => {
                       />
                     </label>
                     <label className="st-label">
-                      Custom URL Slug (for Hosted Link)
+                      Custom Shareable URL Slug
                       <input
                         className="st-input"
                         value={customSlugInput}
@@ -1269,18 +1494,54 @@ export const StudioApp: React.FC = () => {
                   </div>
                 </section>
               )}
+
+              {/* Guided Next Page / Previous Page Footer */}
+              <div className="st-page-footer">
+                <button
+                  type="button"
+                  className="st-small-btn"
+                  disabled={pageIdx <= 0}
+                  onClick={goToPrevPage}
+                >
+                  <ArrowLeft size={13} /> Prev Page
+                </button>
+                <span className="st-card-sub">
+                  Page {pageIdx + 1} of {CUSTOM_PAGES.length}
+                </span>
+                {pageIdx < CUSTOM_PAGES.length - 1 ? (
+                  <button type="button" className="st-publish-btn" onClick={goToNextPage}>
+                    Next Page <ArrowRight size={13} />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="st-publish-btn"
+                    disabled={publishing || !safetyAudit.ok}
+                    onClick={() => void handlePublish()}
+                  >
+                    <Send size={13} /> Publish Link
+                  </button>
+                )}
+              </div>
             </>
           )}
         </aside>
 
-        {/* CENTER-RIGHT: Dotted Interactive Live Preview Stage (Matches Plate 3) */}
+        {/* CENTER-RIGHT: Dotted Interactive Live Preview Stage */}
         <section className="st-preview-stage" aria-label="Interactive Live Preview">
           <div className="st-preview-toolbar">
             <span className="st-preview-hint">
               <Sparkles size={14} />
-              Live interactive preview — tap cover, drag tassel &amp; swipe cards directly below
+              Live preview — tap cover, drag tassel, swipe events &amp; test Google Maps
             </span>
-            <div style={{ display: "flex", gap: "8px" }}>
+            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="st-small-btn"
+                onClick={() => setExamplesModalOpen(true)}
+              >
+                <Images size={13} /> 12 Examples
+              </button>
               <button
                 type="button"
                 className="st-small-btn"
@@ -1314,6 +1575,7 @@ export const StudioApp: React.FC = () => {
                     forcedLayout="desktop"
                     shareUrl={effectiveShareUrl}
                     coverResetKey={coverResetKey}
+                    activeSection={activePreviewSection}
                   />
                 </div>
               </div>
@@ -1328,6 +1590,7 @@ export const StudioApp: React.FC = () => {
                       forcedLayout="mobile"
                       shareUrl={effectiveShareUrl}
                       coverResetKey={coverResetKey}
+                      activeSection={activePreviewSection}
                     />
                   </div>
                 </div>
@@ -1367,7 +1630,7 @@ export const StudioApp: React.FC = () => {
             )}
           </div>
 
-          {/* Bottom Floating Share Bar (Matches Plate 3) */}
+          {/* Bottom Floating Share Bar */}
           <div className="st-share-bar">
             <span className="st-share-url" title={effectiveShareUrl}>
               <Link2 size={13} />
@@ -1398,18 +1661,18 @@ export const StudioApp: React.FC = () => {
         </section>
       </div>
 
-      {/* Mobile Bottom Creator Navigation (Plate 4 Right Phone) */}
+      {/* Mobile Bottom Creator Navigation */}
       <nav className="st-mobile-nav" aria-label="Mobile studio controls">
         <button
           type="button"
           className={`st-mnav-btn ${mobileTab === "theme" ? "is-active" : ""}`}
           onClick={() => {
             setMobileTab("theme");
-            setStudioMode("quick");
+            setExamplesModalOpen(true);
           }}
         >
-          <Palette size={17} />
-          Theme
+          <Images size={17} />
+          Examples
         </button>
         <button
           type="button"
@@ -1417,11 +1680,11 @@ export const StudioApp: React.FC = () => {
           onClick={() => {
             setMobileTab("details");
             setStudioMode("custom");
-            setCustomTab("copy");
+            setCustomPage("hero");
           }}
         >
-          <Sliders size={17} />
-          Edit
+          <Palette size={17} />
+          Pages
         </button>
         <button
           type="button"
@@ -1429,10 +1692,10 @@ export const StudioApp: React.FC = () => {
           onClick={() => {
             setMobileTab("events");
             setStudioMode("custom");
-            setCustomTab("events");
+            setCustomPage("events");
           }}
         >
-          <Sparkles size={17} />
+          <MapPin size={17} />
           Events
         </button>
         <button
@@ -1443,15 +1706,70 @@ export const StudioApp: React.FC = () => {
           <Eye size={17} />
           Preview
         </button>
-        <button
-          type="button"
-          className="st-mnav-btn"
-          onClick={() => void handlePublish()}
-        >
+        <button type="button" className="st-mnav-btn" onClick={() => void handlePublish()}>
           <Share2 size={17} />
-          Share
+          Publish
         </button>
       </nav>
+
+      {/* 12-Example Visual Showcase Gallery Modal */}
+      {examplesModalOpen && (
+        <div
+          className="st-modal-bg"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Browse 12 Interactive Invitation Examples"
+        >
+          <div className="st-modal is-wide">
+            <div className="st-modal-head">
+              <div>
+                <h2>Explore 12 Interactive Invitation Examples</h2>
+                <span className="st-card-sub">
+                  Each template ships with curated WebP artwork, multi-event cards, Google Maps &amp; interactive animations — click any card to load &amp; customize every page.
+                </span>
+              </div>
+              <button type="button" className="st-icon-btn" onClick={() => setExamplesModalOpen(false)}>
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="st-subtabs" style={{ marginTop: "6px" }}>
+              {EXAMPLE_CATEGORIES.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  className={`st-subtab ${exampleCategory === cat ? "is-active" : ""}`}
+                  onClick={() => setExampleCategory(cat)}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+
+            <div className="st-examples-grid">
+              {filteredExamples.map((ex) => (
+                <button
+                  key={ex.id}
+                  type="button"
+                  className="st-example-card"
+                  onClick={() => handleLoadExample(ex)}
+                >
+                  <div className="st-example-img-wrap">
+                    <img src={resolveShowcaseUrl(ex.previewImage)} alt={ex.title} loading="lazy" />
+                    <span className="st-example-badge">{ex.badge}</span>
+                  </div>
+                  <div className="st-example-meta">
+                    <strong>{ex.title}</strong>
+                    <span>
+                      {ex.occasion} · {THEMES[ex.themeId].name}
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Publish Success Modal */}
       {publishModalOpen && hosted && (

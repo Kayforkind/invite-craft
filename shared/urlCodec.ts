@@ -9,21 +9,30 @@ export interface EncodeHashResult {
 
 /**
  * Encodes an InviteConfig into a compact URL hash (#d=...) for zero-backend sharing.
- * Strips oversized inline data-URI images automatically so URLs stay WhatsApp/SMS friendly.
+ * Strips inline base64 data-URI images automatically while preserving lightweight /showcase/*.webp paths.
  */
 export function encodeConfigToHash(config: InviteConfig): EncodeHashResult {
   let strippedInlinePhotos = false;
+  const stripInline = (url: string): string => {
+    if (url.startsWith("data:")) {
+      strippedInlinePhotos = true;
+      return "";
+    }
+    return url;
+  };
+
   const compact: InviteConfig = {
     ...config,
-    heroPhotoUrl:
-      config.heroPhotoUrl.startsWith("data:") ? ((strippedInlinePhotos = true), "") : config.heroPhotoUrl,
-    storyPhotos: config.storyPhotos.map((p) => {
-      if (p.imageUrl.startsWith("data:")) {
-        strippedInlinePhotos = true;
-        return { ...p, imageUrl: "" };
-      }
-      return p;
-    }),
+    heroPhotoUrl: stripInline(config.heroPhotoUrl),
+    highlightImageUrl: stripInline(config.highlightImageUrl),
+    events: config.events.map((ev) => ({
+      ...ev,
+      imageUrl: stripInline(ev.imageUrl),
+    })),
+    storyPhotos: config.storyPhotos.map((p) => ({
+      ...p,
+      imageUrl: stripInline(p.imageUrl),
+    })),
   };
 
   const json = JSON.stringify(compact);

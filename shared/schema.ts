@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isAllowedImageSource, isAllowedMapUrl } from "./contentGuard";
 
 export const THEME_IDS = [
   "crimson-folio",
@@ -30,6 +31,9 @@ export type RevealStyle = (typeof REVEAL_STYLES)[number];
 
 export const LAYOUT_TARGETS = ["auto", "mobile", "desktop"] as const;
 export type LayoutTarget = (typeof LAYOUT_TARGETS)[number];
+
+export const MAP_DISPLAY_MODES = ["embed", "illustrated"] as const;
+export type MapDisplayMode = (typeof MAP_DISPLAY_MODES)[number];
 
 export const PARTICLE_STYLES = [
   "petals",
@@ -63,6 +67,15 @@ export const EVENT_ICONS = [
 ] as const;
 export type EventIcon = (typeof EVENT_ICONS)[number];
 
+export const ABUSE_REASONS = [
+  "phishing",
+  "impersonation",
+  "malicious_link",
+  "spam",
+  "inappropriate",
+] as const;
+export type AbuseReason = (typeof ABUSE_REASONS)[number];
+
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 export function isSafeHttpUrl(raw: string): boolean {
@@ -76,28 +89,24 @@ export function isSafeHttpUrl(raw: string): boolean {
 }
 
 export function isSafeImageUrl(raw: string): boolean {
-  if (!raw) return true;
-  if (raw.startsWith("/api/media/") || raw.startsWith("/invite/api/media/")) {
-    return /^\/(?:invite\/)?api\/media\/[a-zA-Z0-9._/-]+$/.test(raw);
-  }
-  if (raw.startsWith("data:image/")) {
-    return (
-      /^data:image\/(webp|jpeg|jpg|png);base64,[A-Za-z0-9+/=]+$/.test(raw) &&
-      raw.length <= 420_000
-    );
-  }
-  return isSafeHttpUrl(raw);
+  return isAllowedImageSource(raw);
 }
 
-const safeHttpUrlSchema = z
+const safeMapUrlSchema = z
   .string()
   .max(600)
-  .refine(isSafeHttpUrl, "Only http:// or https:// URLs are allowed");
+  .refine(
+    isAllowedMapUrl,
+    "Only verified Google Maps, Apple Maps, OpenStreetMap, or Waze links are allowed"
+  );
 
 const safeImageUrlSchema = z
   .string()
   .max(420_000)
-  .refine(isSafeImageUrl, "Only HTTPS URLs, hosted WebP media paths, or compact WebP/JPEG/PNG data URIs are allowed");
+  .refine(
+    isAllowedImageSource,
+    "Only built-in gallery artwork, hosted EXIF-stripped WebP uploads, or compact WebP/JPEG/PNG data URIs are allowed"
+  );
 
 export const eventItemSchema = z.object({
   id: z.string().min(1).max(40),
@@ -105,6 +114,8 @@ export const eventItemSchema = z.object({
   dateLabel: z.string().min(1).max(60),
   timeLabel: z.string().max(40).default(""),
   venue: z.string().max(100).default(""),
+  mapsUrl: safeMapUrlSchema.default(""),
+  imageUrl: safeImageUrlSchema.default(""),
   dressCode: z.string().max(70).default(""),
   dressColor: z.string().regex(HEX_COLOR_RE).default("#EAB308"),
   cardBg: z.string().regex(HEX_COLOR_RE).default("#FEF3C7"),
@@ -171,6 +182,7 @@ export const inviteConfigSchema = z.object({
   coverStyle: z.enum(COVER_STYLES).default("book"),
   revealStyle: z.enum(REVEAL_STYLES).default("tassel-scroll"),
   layoutTarget: z.enum(LAYOUT_TARGETS).default("auto"),
+  mapDisplayMode: z.enum(MAP_DISPLAY_MODES).default("embed"),
   particleStyle: z.enum(PARTICLE_STYLES).default("petals"),
   musicPreset: z.enum(MUSIC_PRESETS).default("royal-harp"),
   customPalette: customPaletteSchema.default({}),
@@ -195,10 +207,11 @@ export const inviteConfigSchema = z.object({
   revealSubtitle: z.string().max(100).default("Drag the silk tassel down"),
   ceremonyNote: z.string().max(120).default(""),
 
-  // Venue & Map
+  // Venue & Google Maps
   venueName: z.string().min(1).max(100),
   venueAddress: z.string().max(220).default(""),
-  mapsUrl: safeHttpUrlSchema.default(""),
+  venueArrivalNote: z.string().max(180).default(""),
+  mapsUrl: safeMapUrlSchema.default(""),
 
   // Multi-event schedule
   eventsHeading: z.string().max(60).default("Wedding Festivities"),
@@ -214,6 +227,7 @@ export const inviteConfigSchema = z.object({
   highlightDate: z.string().max(80).default(""),
   highlightDetails: z.string().max(140).default(""),
   highlightDressCode: z.string().max(80).default(""),
+  highlightImageUrl: safeImageUrlSchema.default(""),
 
   // RSVP configuration
   rsvpHeading: z.string().max(60).default("Kindly Respond"),
@@ -232,10 +246,17 @@ export const rsvpSubmissionSchema = z.object({
   guestCount: z.number().int().min(1).max(12).default(1),
   attendingEvents: z.array(z.string().max(60)).max(10).default([]),
   note: z.string().trim().max(280).default(""),
-  website: z.string().max(100).optional(), // Honeypot field (must be empty)
+  website: z.string().max(100).optional(), // Honeypot field
 });
 
 export type RsvpSubmission = z.infer<typeof rsvpSubmissionSchema>;
+
+export const abuseReportSchema = z.object({
+  reason: z.enum(ABUSE_REASONS),
+  details: z.string().trim().max(300).default(""),
+});
+
+export type AbuseReportInput = z.infer<typeof abuseReportSchema>;
 
 export interface RsvpRecord {
   id: string;
@@ -273,12 +294,17 @@ const RESERVED_SLUGS = new Set([
   "assets",
   "static",
   "media",
+  "showcase",
   "rsvp",
   "rsvps",
+  "report",
   "invite",
   "invites",
   "login",
   "auth",
+  "verify",
+  "security",
+  "support",
 ]);
 
 export function sanitizeSlug(input: string): string {

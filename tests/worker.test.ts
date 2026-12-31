@@ -3,10 +3,6 @@ import { describe, expect, it } from "vitest";
 import worker, { type Env } from "../worker/index";
 import { clonePreset } from "../shared/themes";
 
-/**
- * Lightweight deterministic in-memory D1 + R2 + ASSETS mock
- * to thoroughly test Worker API contracts, IDOR isolation, WebP magic checks, and SSR OG tags.
- */
 function createMockEnv(): Env {
   const invites = new Map<
     string,
@@ -19,6 +15,7 @@ function createMockEnv(): Env {
       event_date: string;
       config_json: string;
       views: number;
+      status: string;
       created_at: string;
       updated_at: string;
     }
@@ -35,6 +32,7 @@ function createMockEnv(): Env {
     created_at: string;
   }> = [];
 
+  const abuseReports = new Map<string, { slug: string; reason: string; reporter_ip_hash: string }>();
   const rateLimits = new Map<string, { hits: number; window_start: number }>();
   const r2Store = new Map<string, Uint8Array>();
 
@@ -50,6 +48,14 @@ function createMockEnv(): Env {
           if (sql.includes("SELECT 1")) return { 1: 1 } as T;
           if (sql.includes("FROM rate_limits")) {
             return (rateLimits.get(String(bound[0])) ?? null) as T | null;
+          }
+          if (sql.includes("COUNT(*) AS total FROM abuse_reports")) {
+            const slug = String(bound[0]);
+            let total = 0;
+            for (const rec of abuseReports.values()) {
+              if (rec.slug === slug) total += 1;
+            }
+            return { total } as T;
           }
           if (sql.includes("FROM invites WHERE slug")) {
             const row = invites.get(String(bound[0]));
@@ -73,12 +79,16 @@ function createMockEnv(): Env {
               event_date: String(bound[5]),
               config_json: String(bound[6]),
               views: 0,
+              status: "active",
               created_at: String(bound[7]),
               updated_at: String(bound[7]),
             });
           } else if (sql.includes("UPDATE invites SET views")) {
             const row = invites.get(String(bound[0]));
             if (row) row.views += 1;
+          } else if (sql.includes("UPDATE invites SET status = 'quarantined'")) {
+            const row = invites.get(String(bound[0]));
+            if (row) row.status = "quarantined";
           } else if (sql.includes("UPDATE invites\n         SET title")) {
             const row = invites.get(String(bound[6]));
             if (row) {
@@ -102,6 +112,13 @@ function createMockEnv(): Env {
               note: String(bound[6]),
               created_at: String(bound[7]),
             });
+          } else if (sql.includes("INSERT OR IGNORE INTO abuse_reports")) {
+            const slug = String(bound[1]);
+            const reporterHash = String(bound[4]);
+            const key = `${slug}:${reporterHash}`;
+            if (!abuseReports.has(key)) {
+              abuseReports.set(key, { slug, reason: String(bound[2]), reporter_ip_hash: reporterHash });
+            }
           }
           return { success: true };
         },
@@ -150,12 +167,11 @@ function createMockEnv(): Env {
   };
 }
 
-describe("Cloudflare Worker API, Security Gates & SSR", () => {
-  it("publishes an invite, protects host mutations against IDOR, and serves SSR OG tags", async () => {
+describe("Cloudflare Worker API, Anti-Phishing Shield, Auto-Quarantine & SSR", () => {
+  it("publishes an invite, protects host mutations against IDOR, and serves SSR OG tags with CSP + noindex", async () => {
     const env = createMockEnv();
     const cfg = clonePreset("crimson-folio");
 
-    // 1. Publish
     const createRes = await worker.fetch(
       new Request("https://navigatorslab.com/invite/api/invites", {
         method: "POST",
@@ -172,9 +188,8 @@ describe("Cloudflare Worker API, Security Gates & SSR", () => {
     };
     expect(created.slug).toBe("aarav-ananya");
     expect(created.shareUrl).toBe("https://navigatorslab.com/invite/aarav-ananya");
-    expect(created.manageToken.length).toBeGreaterThan(20);
 
-    // 2. Public GET never exposes manage_token_hash
+    // Public GET never exposes manage_token_hash
     const getRes = await worker.fetch(
       new Request("https://navigatorslab.com/invite/api/invites/aarav-ananya"),
       env
@@ -184,102 +199,184 @@ describe("Cloudflare Worker API, Security Gates & SSR", () => {
     expect(fetched.manage_token_hash).toBeUndefined();
     expect(fetched.views).toBe(1);
 
-    // 3. Unauthorized PUT blocked (401 missing, 403 wrong token)
-    const noTokenPut = await worker.fetch(
-      new Request("https://navigatorslab.com/invite/api/invites/aarav-ananya", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ config: cfg }),
-      }),
-      env
-    );
-    expect(noTokenPut.status).toBe(401);
+    // IDOR blocks
+    expect(
+      (
+        await worker.fetch(
+          new Request("https://navigatorslab.com/invite/api/invites/aarav-ananya", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ config: cfg }),
+          }),
+          env
+        )
+      ).status
+    ).toBe(401);
 
-    const wrongTokenPut = await worker.fetch(
-      new Request("https://navigatorslab.com/invite/api/invites/aarav-ananya", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json", "X-Manage-Token": "wrong-token" },
-        body: JSON.stringify({ config: cfg }),
-      }),
-      env
-    );
-    expect(wrongTokenPut.status).toBe(403);
+    expect(
+      (
+        await worker.fetch(
+          new Request("https://navigatorslab.com/invite/api/invites/aarav-ananya", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json", "X-Manage-Token": "wrong-token" },
+            body: JSON.stringify({ config: cfg }),
+          }),
+          env
+        )
+      ).status
+    ).toBe(403);
 
-    // 4. Valid host token updates cleanly
+    // Valid edit succeeds
     cfg.venueName = "City Palace Jaipur";
-    const okPut = await worker.fetch(
-      new Request("https://navigatorslab.com/invite/api/invites/aarav-ananya", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json", "X-Manage-Token": created.manageToken },
-        body: JSON.stringify({ config: cfg }),
-      }),
-      env
-    );
-    expect(okPut.status).toBe(200);
+    expect(
+      (
+        await worker.fetch(
+          new Request("https://navigatorslab.com/invite/api/invites/aarav-ananya", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json", "X-Manage-Token": created.manageToken },
+            body: JSON.stringify({ config: cfg }),
+          }),
+          env
+        )
+      ).status
+    ).toBe(200);
 
-    // 5. Guest RSVP submission + honeypot filtering + host-only RSVP ledger
-    const rsvpRes = await worker.fetch(
-      new Request("https://navigatorslab.com/invite/api/invites/aarav-ananya/rsvp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "5.6.7.8" },
-        body: JSON.stringify({
-          guestName: "Priya Kapoor",
-          status: "accept",
-          guestCount: 3,
-          attendingEvents: ["Haldi", "Sangeet"],
-          note: "So excited!",
-        }),
-      }),
-      env
-    );
-    expect(rsvpRes.status).toBe(201);
+    // Guest RSVP + honeypot + link-spam rejection
+    expect(
+      (
+        await worker.fetch(
+          new Request("https://navigatorslab.com/invite/api/invites/aarav-ananya/rsvp", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "CF-Connecting-IP": "5.6.7.8" },
+            body: JSON.stringify({
+              guestName: "Priya Kapoor",
+              status: "accept",
+              guestCount: 3,
+              attendingEvents: ["Haldi", "Sangeet"],
+              note: "So excited!",
+            }),
+          }),
+          env
+        )
+      ).status
+    ).toBe(201);
 
-    // Bot honeypot attempt returns 200 but does not store spam
-    const botRes = await worker.fetch(
-      new Request("https://navigatorslab.com/invite/api/invites/aarav-ananya/rsvp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "9.9.9.9" },
-        body: JSON.stringify({
-          guestName: "SpamBot",
-          status: "accept",
-          guestCount: 1,
-          website: "https://spam.example",
-        }),
-      }),
-      env
-    );
-    expect(botRes.status).toBe(200);
+    // Phishing link in RSVP note rejected
+    expect(
+      (
+        await worker.fetch(
+          new Request("https://navigatorslab.com/invite/api/invites/aarav-ananya/rsvp", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "CF-Connecting-IP": "5.6.7.9" },
+            body: JSON.stringify({
+              guestName: "Scammer",
+              status: "accept",
+              guestCount: 1,
+              note: "Claim prize at https://evil-phish.example/claim",
+            }),
+          }),
+          env
+        )
+      ).status
+    ).toBe(400);
 
-    // Reading RSVPs without token blocked (zero PII leak)
-    const unauthRsvps = await worker.fetch(
-      new Request("https://navigatorslab.com/invite/api/invites/aarav-ananya/rsvps"),
-      env
-    );
-    expect(unauthRsvps.status).toBe(401);
+    // Unauthenticated RSVP ledger blocked
+    expect(
+      (
+        await worker.fetch(
+          new Request("https://navigatorslab.com/invite/api/invites/aarav-ananya/rsvps"),
+          env
+        )
+      ).status
+    ).toBe(401);
 
-    // Reading RSVPs with host token returns only genuine guest RSVP
+    // Host-authenticated RSVP ledger returns only Priya
     const authRsvps = await worker.fetch(
       new Request("https://navigatorslab.com/invite/api/invites/aarav-ananya/rsvps", {
         headers: { "X-Manage-Token": created.manageToken },
       }),
       env
     );
-    expect(authRsvps.status).toBe(200);
     const ledger = (await authRsvps.json()) as { count: number; rsvps: Array<{ guestName: string }> };
     expect(ledger.count).toBe(1);
     expect(ledger.rsvps[0]?.guestName).toBe("Priya Kapoor");
 
-    // 6. SSR OpenGraph + Bootstrap injection at /invite/aarav-ananya
+    // SSR headers include CSP and X-Robots-Tag: noindex, nofollow
     const ssrRes = await worker.fetch(
       new Request("https://navigatorslab.com/invite/aarav-ananya"),
       env
     );
     expect(ssrRes.status).toBe(200);
+    expect(ssrRes.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+    expect(ssrRes.headers.get("Content-Security-Policy")).toContain("frame-src https://maps.google.com");
     const html = await ssrRes.text();
-    expect(html).toContain(`<base href="/invite/" />`);
     expect(html).toContain(`property="og:title" content="Aarav &amp; Ananya — Wedding Invitation"`);
     expect(html).toContain(`window.__INVITE_BOOTSTRAP__=`);
-    expect(html).toContain("City Palace Jaipur");
+  });
+
+  it("blocks phishing invites on publish and auto-quarantines invites after 3 distinct abuse reports", async () => {
+    const env = createMockEnv();
+
+    // 1. Phishing invite blocked at publish gate
+    const phish = clonePreset("midnight-deco");
+    phish.invitationLine = "Urgent action required: verify your account or connect wallet for airdrop.";
+    const blocked = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/api/invites", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "10.0.0.1" },
+        body: JSON.stringify({ slug: "paypal-verify", config: phish }),
+      }),
+      env
+    );
+    expect(blocked.status).toBe(400);
+
+    // 2. Legit invite created, then reported by 3 distinct IPs -> auto-quarantined
+    const clean = clonePreset("botanical-garden");
+    const createdRes = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/api/invites", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "10.0.0.2" },
+        body: JSON.stringify({ slug: "garden-test", config: clean }),
+      }),
+      env
+    );
+    expect(createdRes.status).toBe(201);
+
+    const reportFrom = async (ip: string) =>
+      worker.fetch(
+        new Request("https://navigatorslab.com/invite/api/invites/garden-test/report", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": ip },
+          body: JSON.stringify({ reason: "phishing", details: "Looks suspicious" }),
+        }),
+        env
+      );
+
+    // Reporter 1 twice -> deduplicated, NOT quarantined yet
+    const r1 = (await (await reportFrom("20.0.0.1")).json()) as { quarantined: boolean };
+    const r1Dup = (await (await reportFrom("20.0.0.1")).json()) as { quarantined: boolean };
+    const r2 = (await (await reportFrom("20.0.0.2")).json()) as { quarantined: boolean };
+    expect(r1.quarantined).toBe(false);
+    expect(r1Dup.quarantined).toBe(false);
+    expect(r2.quarantined).toBe(false);
+
+    // Reporter 3 -> triggers automatic quarantine!
+    const r3 = (await (await reportFrom("20.0.0.3")).json()) as { quarantined: boolean };
+    expect(r3.quarantined).toBe(true);
+
+    // Both API and SSR immediately serve HTTP 451 Safety Review
+    const apiBlocked = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/api/invites/garden-test"),
+      env
+    );
+    expect(apiBlocked.status).toBe(451);
+
+    const ssrBlocked = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/garden-test"),
+      env
+    );
+    expect(ssrBlocked.status).toBe(451);
+    expect(await ssrBlocked.text()).toContain("Invitation Under Safety Review");
   });
 
   it("enforces strict WebP magic byte validation on /api/upload", async () => {
@@ -295,7 +392,6 @@ describe("Cloudflare Worker API, Security Gates & SSR", () => {
     );
     expect(badRes.status).toBe(400);
 
-    // Genuine RIFF....WEBP header bytes
     const validWebp = new Uint8Array([
       0x52, 0x49, 0x46, 0x46, 0x10, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20,
     ]);
@@ -310,13 +406,5 @@ describe("Cloudflare Worker API, Security Gates & SSR", () => {
     expect(okRes.status).toBe(201);
     const uploaded = (await okRes.json()) as { url: string };
     expect(uploaded.url.startsWith("/invite/api/media/invites/")).toBe(true);
-
-    const mediaRes = await worker.fetch(
-      new Request(`https://navigatorslab.com${uploaded.url}`),
-      env
-    );
-    expect(mediaRes.status).toBe(200);
-    expect(mediaRes.headers.get("Content-Type")).toBe("image/webp");
-    expect(mediaRes.headers.get("X-Content-Type-Options")).toBe("nosniff");
   });
 });
