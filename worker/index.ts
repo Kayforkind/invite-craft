@@ -1,4 +1,5 @@
-import type { D1Database, Fetcher, R2Bucket } from "@cloudflare/workers-types";
+import type { D1Database, ExecutionContext, Fetcher, R2Bucket } from "@cloudflare/workers-types";
+import { buildAgentCatalogPayload } from "../shared/agentCatalog";
 import {
   abuseReportSchema,
   blessingSubmissionSchema,
@@ -35,6 +36,8 @@ import {
 } from "../shared/pinCrypto";
 import { THEMES } from "../shared/themes";
 import { formatReadableDateParts, parseLocalIsoDate } from "../shared/calendar";
+import { buildLlmsTxt, buildOpenApiSpec } from "./openapi";
+import { handleMcpRequest, type McpRuntimeDeps } from "./mcpServer";
 
 export interface Env {
   ASSETS: Fetcher;
@@ -662,10 +665,33 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
         db: "ok",
         securityShield: "active",
         pinAccessControl: "active",
+        agentMcp: "active",
       });
     } catch {
       return jsonResponse({ ok: false, service: "invite-craft", db: "error" }, 503);
     }
+  }
+
+  // 1a. Public AI-Agent Discovery: Cultural Catalog JSON & OpenAPI 3.1 Spec
+  if (apiPath === "/api/catalog" && method === "GET") {
+    const reqUrl = new URL(request.url);
+    const category = reqUrl.searchParams.get("category") ?? undefined;
+    const query = reqUrl.searchParams.get("q") ?? undefined;
+    const rawLimit = reqUrl.searchParams.get("limit");
+    const limit = rawLimit && /^\d{1,2}$/.test(rawLimit) ? Number.parseInt(rawLimit, 10) : 40;
+    const baseUrl = getBaseShareOrigin(request, env);
+    return jsonResponse(buildAgentCatalogPayload(baseUrl, { category, query, limit }), 200, {
+      "Cache-Control": "public, max-age=300",
+      "Access-Control-Allow-Origin": "*",
+    });
+  }
+
+  if (apiPath === "/api/openapi.json" && method === "GET") {
+    const baseUrl = getBaseShareOrigin(request, env);
+    return jsonResponse(buildOpenApiSpec(baseUrl), 200, {
+      "Cache-Control": "public, max-age=300",
+      "Access-Control-Allow-Origin": "*",
+    });
   }
 
   // 1b. First-party InviteCraft usage telemetry beacon (complements insights.navigatorslab.com/api/telemetry)
@@ -2131,10 +2157,221 @@ async function serveAssetWithOptionalSsr(
   });
 }
 
+function buildMcpDeps(
+  request: Request,
+  env: Env,
+  mountPrefix: string,
+  ctx?: ExecutionContext
+): McpRuntimeDeps {
+  return {
+    checkRateLimit: (bucketPrefix, ip, maxHits, windowSec) =>
+      checkRateLimit(env.INVITES_DB, bucketPrefix, ip, maxHits, windowSec),
+    getClientIp,
+    logSecurityEvent,
+    recordCreatorAndTelemetry: async ({ email, name, location, slug, templateUsed, country, clientLabel }) => {
+      const now = new Date().toISOString();
+      const vid = `mcp_${(await sha256Hex(email)).slice(0, 16)}`;
+      await env.INVITES_DB.prepare(
+        `INSERT INTO invite_registrations (email, name, location, role, source, visitor_id, country, created_at, updated_at)
+         VALUES (?1, ?2, ?3, 'creator', 'invite-craft-mcp', ?4, ?5, ?6, ?6)
+         ON CONFLICT(email) DO UPDATE SET name = ?2, location = ?3, updated_at = ?6`
+      )
+        .bind(email, name, location, vid, country, now)
+        .run()
+        .catch(() => undefined);
+
+      const metaJson = JSON.stringify({
+        target: `mcp:${templateUsed}`,
+        section: "mcp-publish",
+        client: clientLabel,
+      });
+      await env.INVITES_DB.prepare(
+        `INSERT INTO invite_telemetry (id, event_type, slug, visitor_id, user_email, device, country, meta_json, created_at)
+         VALUES (?1, 'agent_publish', ?2, ?3, ?4, 'desktop', ?5, ?6, ?7)`
+      )
+        .bind(crypto.randomUUID(), slug, vid, email, country, metaJson, now)
+        .run()
+        .catch(() => undefined);
+
+      // Fire-and-forget privacy-safe attribution ping to NavigatorsLab Admin when deployed on navigatorslab.com
+      if (ctx && env.PUBLIC_BASE_URL?.startsWith("https://navigatorslab.com")) {
+        const ping = fetch("https://insights.navigatorslab.com/api/telemetry", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: "https://navigatorslab.com",
+          },
+          body: JSON.stringify({
+            vid,
+            sid: `mcps_${Date.now().toString(36)}`,
+            device: "desktop",
+            isRegistered: true,
+            events: [
+              {
+                type: "cta_click",
+                path: "/invite/mcp",
+                target: `mcp:publish:${templateUsed}`,
+                section: "invite-craft-mcp",
+                ts: Date.now(),
+              },
+            ],
+          }),
+        }).catch(() => undefined);
+        ctx.waitUntil(ping);
+      }
+    },
+    publishConfig: async ({ config, desiredSlug, ip }) => {
+      const synthReq = new Request(new URL("/api/invites", request.url).toString(), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": ip,
+        },
+        body: JSON.stringify({ config, ...(desiredSlug ? { slug: desiredSlug } : {}) }),
+      });
+      const resp = await handleApi(synthReq, env, "/api/invites", mountPrefix);
+      const data = (await resp.json()) as {
+        slug?: string;
+        shareUrl?: string;
+        manageToken?: string;
+        invitePinEnabled?: boolean;
+        expiresAt?: string;
+        createdAt?: string;
+        error?: string;
+        reasons?: string[];
+      };
+      if (!resp.ok || !data.slug || !data.shareUrl || !data.manageToken) {
+        return {
+          ok: false,
+          status: resp.status,
+          error: data.error || "Failed to publish invitation.",
+          reasons: data.reasons,
+        };
+      }
+      return {
+        ok: true,
+        slug: data.slug,
+        shareUrl: data.shareUrl,
+        manageToken: data.manageToken,
+        invitePinEnabled: Boolean(data.invitePinEnabled),
+        expiresAt: data.expiresAt ?? "",
+        createdAt: data.createdAt ?? new Date().toISOString(),
+      };
+    },
+    getHostRsvpAndBlessings: async ({ slug, manageToken, ip }) => {
+      const allowed = await checkRateLimit(env.INVITES_DB, `mcp_rsvp:${slug}`, ip, 20, PIN_RATE_WINDOW_SEC);
+      if (!allowed) {
+        return { ok: false, error: "Too many host lookup attempts. Please wait 15 minutes and retry." };
+      }
+      const headers = { "X-Manage-Token": manageToken, "CF-Connecting-IP": ip };
+      const rsvpReq = new Request(new URL(`/api/invites/${slug}/rsvps`, request.url).toString(), {
+        method: "GET",
+        headers,
+      });
+      const rsvpResp = await handleApi(rsvpReq, env, `/api/invites/${slug}/rsvps`, mountPrefix);
+      const rsvpData = (await rsvpResp.json()) as {
+        title?: string;
+        occasion?: string;
+        views?: number;
+        analytics?: RsvpAnalytics;
+        rsvps?: RsvpRecord[];
+        error?: string;
+      };
+      if (!rsvpResp.ok || !rsvpData.analytics) {
+        return { ok: false, error: rsvpData.error || "Unable to authorize or fetch RSVP summary." };
+      }
+
+      const blessReq = new Request(new URL(`/api/invites/${slug}/blessings`, request.url).toString(), {
+        method: "GET",
+        headers,
+      });
+      const blessResp = await handleApi(blessReq, env, `/api/invites/${slug}/blessings`, mountPrefix);
+      const blessData = blessResp.ok
+        ? ((await blessResp.json()) as { blessings?: BlessingRecord[] })
+        : { blessings: [] };
+
+      return {
+        ok: true,
+        title: rsvpData.title ?? slug,
+        occasion: rsvpData.occasion ?? "",
+        views: Number(rsvpData.views ?? 0),
+        analytics: rsvpData.analytics,
+        rsvps: rsvpData.rsvps ?? [],
+        blessings: blessData.blessings ?? [],
+      };
+    },
+    rotatePins: async ({
+      slug,
+      manageToken,
+      recoveryPassphrase,
+      invitePinEnabled,
+      newInvitePin,
+      newInvitePinHint,
+      eventPins,
+      ip,
+    }) => {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        "CF-Connecting-IP": ip,
+      };
+      if (manageToken) headers["X-Manage-Token"] = manageToken;
+      const bodyPayload: Record<string, unknown> = {};
+      if (recoveryPassphrase) bodyPayload.recoveryPassphrase = recoveryPassphrase;
+      if (typeof invitePinEnabled === "boolean") bodyPayload.invitePinEnabled = invitePinEnabled;
+      if (newInvitePin !== undefined) bodyPayload.newInvitePin = newInvitePin;
+      if (newInvitePinHint !== undefined) bodyPayload.newInvitePinHint = newInvitePinHint;
+      if (eventPins) bodyPayload.eventPins = eventPins;
+
+      const synthReq = new Request(new URL(`/api/invites/${slug}/reset-pins`, request.url).toString(), {
+        method: "POST",
+        headers,
+        body: JSON.stringify(bodyPayload),
+      });
+      const resp = await handleApi(synthReq, env, `/api/invites/${slug}/reset-pins`, mountPrefix);
+      const data = (await resp.json()) as {
+        ok?: boolean;
+        slug?: string;
+        pinVersion?: number;
+        invitePinEnabled?: boolean;
+        updatedEventsCount?: number;
+        error?: string;
+      };
+      if (!resp.ok || !data.ok) {
+        return { ok: false, error: data.error || "Unable to rotate invitation PINs." };
+      }
+      return {
+        ok: true,
+        slug: data.slug ?? slug,
+        pinVersion: Number(data.pinVersion ?? 2),
+        invitePinEnabled: Boolean(data.invitePinEnabled),
+        updatedEventsCount: Number(data.updatedEventsCount ?? 0),
+      };
+    },
+  };
+}
+
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const { logicalPath, mountPrefix } = normalizePathname(url.pathname);
+
+    if (logicalPath === "/llms.txt" && (request.method === "GET" || request.method === "HEAD")) {
+      const baseUrl = getBaseShareOrigin(request, env);
+      return new Response(buildLlmsTxt(baseUrl), {
+        status: 200,
+        headers: {
+          "Content-Type": "text/plain; charset=utf-8",
+          "Cache-Control": "public, max-age=300",
+          "Access-Control-Allow-Origin": "*",
+          ...SECURITY_HEADERS,
+        },
+      });
+    }
+
+    if (logicalPath === "/mcp" || logicalPath === "/mcp/") {
+      const baseUrl = getBaseShareOrigin(request, env);
+      return handleMcpRequest(request, baseUrl, buildMcpDeps(request, env, mountPrefix, ctx));
+    }
 
     if (logicalPath.startsWith("/api/")) {
       return handleApi(request, env, logicalPath, mountPrefix);

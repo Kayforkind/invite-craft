@@ -95,3 +95,14 @@
 - **Unified Ecosystem Telemetry:** Real-time pageviews, dwell time, scroll depth, ritual completions, audio plays, and signups flow automatically into NavigatorsLab's Admin Dashboard (`https://navigatorslab.com/admin`) alongside InviteCraft's D1 `invite_telemetry` & `invite_registrations` tables.
 - **Creator Gate:** Exploring, customizing, and previewing all 40 examples is 100% open; publishing or exporting prompts a quick free NavigatorsLab registration (skipped automatically for signed-in NavigatorsLab members via `.navigatorslab.com` cookie `ni_reader=1`).
 - **Guest Viewer Experience:** Zero registration wall on open — after 4 minutes of engaged interaction, unregistered viewers see a dismissible soft banner inviting them to create their own free invite.
+
+---
+
+## 9. Using InviteCraft from AI Agents (MCP, `llms.txt` & OpenAPI)
+
+AI coding assistants and personal agents can create, preview, publish, and track invitations directly without touching the browser UI:
+
+- **Remote MCP Server:** `https://navigatorslab.com/invite/mcp` (Streamable HTTP JSON-RPC 2.0 — exposes `list_cultural_catalog`, `create_invite_preview`, `publish_invitation`, `generate_guest_magic_links`, `get_rsvp_summary`, and `rotate_invitation_pins`).
+- **Discovery Manifests:** `https://navigatorslab.com/invite/llms.txt`, `https://navigatorslab.com/invite/api/catalog`, and `https://navigatorslab.com/invite/api/openapi.json`.
+- **Installable Agent Skill:** `skills/invite-craft/SKILL.md` (`npx skills add Kayforkind/invite-craft`).
+- Full setup snippets for Antigravity, Claude Code, Cursor, ChatGPT Actions, and `curl` live in **[docs/AI_AGENTS.md](AI_AGENTS.md)**.

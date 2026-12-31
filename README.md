@@ -26,7 +26,7 @@
   <img src="docs/screenshots/gallery-public.webp" alt="Public 40-Example Multi-Faith Showcase Gallery" width="32%" />
 </p>
 
-> **Video Walkthrough & Complete Creator Guide:** Watch the 1080p showcase walkthrough ([docs/demo/invitecraft-showcase.mp4](docs/demo/invitecraft-showcase.mp4)) and read the full step-by-step manual in **[docs/HOW_TO_USE.md](docs/HOW_TO_USE.md)**.
+> **Video Walkthrough, Creator Guide & AI-Agent MCP Server:** Watch the 1080p showcase walkthrough ([docs/demo/invitecraft-showcase.mp4](docs/demo/invitecraft-showcase.mp4)), read the step-by-step manual in **[docs/HOW_TO_USE.md](docs/HOW_TO_USE.md)**, or connect any AI agent via our Remote MCP Server (`https://navigatorslab.com/invite/mcp`) — see **[docs/AI_AGENTS.md](docs/AI_AGENTS.md)** & **[skills/invite-craft/SKILL.md](skills/invite-craft/SKILL.md)**.
 
 ---
 
@@ -43,6 +43,7 @@ Viral interactive invitations shouldn't require pasting brittle prompts into an 
 - **Edit on Any Device, Live RSVP Analytics, Moderated Blessings Wall & Auto-Archive Privacy:** Reload your live invitation into the Studio on any phone or computer with your Host Key, track per-event headcounts, **Dietary Preferences** (Halal, Kosher, Vegetarian, Vegan, Gluten-Free), allergies, and hotel shuttle counts with printable seating summaries, moderate a guestbook **Blessings & Wishes Wall**, attach a verified Post-Event Photo Album (Google Photos / iCloud / Dropbox), and optionally auto-archive venue details 30 or 90 days after the celebration.
 - **Custom Audio Upload & Quiet-Ceremony Controls:** Adjust soundtrack volume, start muted until guests tap Play for quiet religious services, or upload your own MP3/M4A clip (`<= 2 MB`, magic-byte verified) alongside the 10 built-in Google Lyria soundtracks.
 - **Invitation PIN Gate, Per-Event PINs & Creator Forgot-PIN Recovery:** Protect the entire invitation behind a server-redacted PIN lock (so venue, Google Maps, photos, and RSVPs stay hidden until guests enter the PIN) AND set an individual PIN on **every event** (e.g., private ceremony vs. open banquet). If a creator ever forgets a PIN, they can authenticate with their **Host Manage Key** or **Creator Recovery Passphrase** right from the Studio or guest lock screen to generate brand-new PINs and immediately revoke old sessions.
+- **First-Class AI-Agent Layer (Remote MCP Server, `llms.txt`, OpenAPI 3.1 & Installable Skill):** Connect Antigravity, Claude Code/Desktop, Cursor, Windsurf, or ChatGPT Actions directly to `https://navigatorslab.com/invite/mcp` (`6` typed MCP tools: `list_cultural_catalog`, `create_invite_preview`, `publish_invitation`, `generate_guest_magic_links`, `get_rsvp_summary`, `rotate_invitation_pins`), discover all 40 templates via `/invite/api/catalog` & `/invite/llms.txt`, or install [`skills/invite-craft/SKILL.md`](skills/invite-craft/SKILL.md) with `npx skills add Kayforkind/invite-craft`.
 - **Anti-Phishing & Abuse Shield (`SECURITY.md`):** Strict map-provider & photo-album URL allowlists, third-party tracking-pixel block, optional Cloudflare Turnstile verification (`TURNSTILE_SECRET_KEY`), brand-impersonation slug & phishing copy filter, `noindex, nofollow` SEO protection, SHA-256 host tokens (zero IDOR), and community **Report suspicious invite** with automatic quarantine.
 
 ## Two Ways to Run
