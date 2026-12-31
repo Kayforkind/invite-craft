@@ -2007,6 +2007,111 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
   return jsonResponse({ error: "API route not found." }, 404);
 }
 
+const GALLERY_CATEGORY_SEO: Record<
+  string,
+  { title: string; description: string; image: string; canonicalParam: string }
+> = {
+  christian: {
+    title: "Christian Digital Invitations — Cathedral, Orthodox, Baptism & Christmas · InviteCraft",
+    description:
+      "Interactive Christian wedding, Greek Orthodox Stefana crowning, Baptism, First Communion, Christmas Eve & Easter invitations with Cathedral Organ music & PIN privacy.",
+    image: "/showcase/christian-cathedral-wedding.webp",
+    canonicalParam: "Christian",
+  },
+  judaism: {
+    title: "Jewish Digital Invitations — Chuppah, Bar/Bat Mitzvah, Seder & Hanukkah · InviteCraft",
+    description:
+      "Interactive Jewish invitations with 9-Branch Hanukkiah Menorah & Dreidel, Chuppah Mazel Tov glass, Torah Scroll unroll, Hebrew RTL calligraphy & Kosher RSVP tracking.",
+    image: "/showcase/hanukkah-menorah-salon.webp",
+    canonicalParam: "Judaism",
+  },
+  islam: {
+    title: "Islamic Digital Invitations — Ramadan Iftar, Eid, Nikah & Walima · InviteCraft",
+    description:
+      "Interactive Islamic invitations with Ramadan Maghrib sunset Fanous lanterns, Eid crescent sighting, Nikah covenant seal, Arabic & Urdu RTL calligraphy & Halal RSVP tracking.",
+    image: "/showcase/ramadan-crescent-majlis.webp",
+    canonicalParam: "Islam",
+  },
+  "hindu & dharmic": {
+    title: "Hindu, Diwali & Sikh Digital Invitations — Palace Wedding, Sangeet & Anand Karaj · InviteCraft",
+    description:
+      "Interactive Indian & Dharmic invitations with Marigold Toran covers, 5 Brass Diyas & sacred Agni, Sikh 4 Laavan, Hindi/Punjabi headers & Raag Yaman Sitar soundtracks.",
+    image: "/showcase/royal-palace-wedding.webp",
+    canonicalParam: "Hindu & Dharmic",
+  },
+  "world faiths": {
+    title: "World Faith Digital Invitations — Shinto, Buddhist, Persian Sofreh, Jain & Parsi · InviteCraft",
+    description:
+      "Interactive cultural invitations featuring Kyoto Cedar Shoji doors, ceremonial Sake/Tea pour, Persian Sofreh Aghd sugar cones, Buddhist lotus pond & Zoroastrian heritage.",
+    image: "/showcase/shinto-shrine-sakura.webp",
+    canonicalParam: "World Faiths",
+  },
+  "global weddings": {
+    title: "Luxury Global Wedding Invitations — Lake Como, Santorini, Chinese Tea, Korean Paebaek & Owambe · InviteCraft",
+    description:
+      "Bespoke interactive wedding invitations spanning Lake Como, Santorini, French Château, Chinese Double Happiness Tea, Korean Hanok Paebaek & Nigerian Royal Owambe.",
+    image: "/showcase/lake-como-villa.webp",
+    canonicalParam: "Global Weddings",
+  },
+  "milestones & galas": {
+    title: "Luxury Gala, Quinceañera, Anniversary & Baby Shower Digital Invitations · InviteCraft",
+    description:
+      "Interactive milestone invitations for Quinceañera Hacienda galas, Manhattan Black-Tie 30th birthdays, anniversaries, golden jubilees & botanical baby showers.",
+    image: "/showcase/midnight-nyc-gala.webp",
+    canonicalParam: "Milestones & Galas",
+  },
+  "arts, honors & tributes": {
+    title: "2030 Holographic Summit, Charity Gala, Graduation & Memorial Invitations · InviteCraft",
+    description:
+      "Futuristic 2030 spatial holographic glass passes for executive summits & museum benefits alongside serene botanical Celebration of Life tributes.",
+    image: "/showcase/conference-charity-gallery.webp",
+    canonicalParam: "Arts, Honors & Tributes",
+  },
+};
+
+function buildSitemapXml(baseUrl: string): string {
+  const clean = baseUrl.replace(/\/+$/, "");
+  const today = new Date().toISOString().slice(0, 10);
+  const urls = [
+    { loc: `${clean}/`, priority: "1.0" },
+    { loc: `${clean}/gallery`, priority: "0.95" },
+    ...Object.values(GALLERY_CATEGORY_SEO).map((cat) => ({
+      loc: `${clean}/gallery?category=${encodeURIComponent(cat.canonicalParam)}`,
+      priority: "0.85",
+    })),
+  ];
+  const entries = urls
+    .map(
+      (u) =>
+        `  <url><loc>${escapeHtml(u.loc)}</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>${u.priority}</priority></url>`
+    )
+    .join("\n");
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries}\n</urlset>\n`;
+}
+
+function buildMcpServerCardJson(baseUrl: string): Record<string, unknown> {
+  const clean = baseUrl.replace(/\/+$/, "");
+  return {
+    $schema: "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    name: "io.github.Kayforkind/invite-craft",
+    title: "InviteCraft Studio MCP Server",
+    description:
+      "Create, preview, publish, personalize, and track culturally-authentic interactive digital invitations across 40 multi-faith & global templates, 17 hands-on rituals, 12 cover transitions, 10 Google Lyria soundtracks, and PIN-protected RSVPs.",
+    version: "2.1.0",
+    websiteUrl: `${clean}/`,
+    repository: {
+      url: "https://github.com/Kayforkind/invite-craft",
+      source: "github",
+    },
+    remotes: [
+      {
+        type: "streamable-http",
+        url: `${clean}/mcp`,
+      },
+    ],
+  };
+}
+
 function normalizePathname(pathname: string): { logicalPath: string; mountPrefix: string } {
   if (pathname === "/invite") {
     return { logicalPath: "/", mountPrefix: "/invite" };
@@ -2059,21 +2164,70 @@ async function serveAssetWithOptionalSsr(
   };
 
   if (candidateSlug === "gallery") {
-    const galleryOgImg = `${url.origin}${mountPrefix}/showcase/christian-cathedral-wedding.webp`;
+    const rawCat = (url.searchParams.get("category") ?? "").trim().toLowerCase();
+    const matchedSeo =
+      GALLERY_CATEGORY_SEO[rawCat] ??
+      Object.values(GALLERY_CATEGORY_SEO).find(
+        (c) => c.canonicalParam.toLowerCase().replace(/[^a-z0-9]+/g, "-") === rawCat
+      );
+    const pageTitle =
+      matchedSeo?.title ??
+      "Explore 40 Luxury Multi-Faith & Global Invitation Examples · InviteCraft";
+    const pageDesc =
+      matchedSeo?.description ??
+      "Preview 40 interactive Christian, Jewish, Islamic, Hindu, Sikh, Buddhist, Persian, and global luxury invitations with 17 cultural rituals, Google Lyria soundtracks, PIN locks & live Google Maps.";
+    const galleryOgImg = `${url.origin}${mountPrefix}${matchedSeo?.image ?? "/showcase/christian-cathedral-wedding.webp"}`;
+    const canonicalUrl = matchedSeo
+      ? `${url.origin}${mountPrefix}/gallery?category=${encodeURIComponent(matchedSeo.canonicalParam)}`
+      : `${url.origin}${mountPrefix}/gallery`;
     const galleryTags = [
-      `<title>Explore 40 Luxury Multi-Faith &amp; Global Invitation Examples · InviteCraft</title>`,
+      `<title>${escapeHtml(pageTitle)}</title>`,
+      `<meta name="description" content="${escapeHtml(pageDesc)}" />`,
+      `<link rel="canonical" href="${escapeHtml(canonicalUrl)}" />`,
       `<meta property="og:type" content="website" />`,
-      `<meta property="og:title" content="40 Luxury Multi-Faith &amp; Global Digital Invitations · InviteCraft" />`,
-      `<meta property="og:description" content="Preview 40 interactive Christian, Jewish, Islamic, Hindu, Sikh, Buddhist, Persian, and global luxury invitations with Google Lyria soundtracks, PIN locks &amp; live Google Maps." />`,
+      `<meta property="og:url" content="${escapeHtml(canonicalUrl)}" />`,
+      `<meta property="og:title" content="${escapeHtml(pageTitle)}" />`,
+      `<meta property="og:description" content="${escapeHtml(pageDesc)}" />`,
       `<meta property="og:image" content="${escapeHtml(galleryOgImg)}" />`,
       `<meta property="og:image:type" content="image/webp" />`,
       `<meta property="og:image:width" content="840" />`,
       `<meta property="og:image:height" content="630" />`,
       `<meta name="twitter:card" content="summary_large_image" />`,
+      `<meta name="twitter:title" content="${escapeHtml(pageTitle)}" />`,
+      `<meta name="twitter:description" content="${escapeHtml(pageDesc)}" />`,
       `<meta name="twitter:image" content="${escapeHtml(galleryOgImg)}" />`,
     ].join("\n    ");
     html = html.replace(/<title>[\s\S]*?<\/title>/, galleryTags);
-  } else if (candidateSlug && candidateSlug !== "studio" && candidateSlug !== "create") {
+  } else if (!candidateSlug || candidateSlug === "studio" || candidateSlug === "create") {
+    const studioUrl = `${url.origin}${mountPrefix}/`;
+    const studioOgImg = `${url.origin}${mountPrefix}/showcase/ramadan-crescent-majlis.webp`;
+    const studioLdJson = escapeJsonForHtmlScript({
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      name: "InviteCraft Studio by NavigatorsLab",
+      applicationCategory: "DesignApplication",
+      operatingSystem: "Web, iOS, Android",
+      url: studioUrl,
+      offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+      description:
+        "Open-source interactive multi-faith & global digital invitation studio with 40 cultural templates, 17 hands-on rituals, 12 cover animations, 10 Google Lyria soundtracks, per-event PIN privacy, and Remote MCP Server.",
+    });
+    const studioTags = [
+      `<title>InviteCraft Studio — 40 Interactive Multi-Faith &amp; Global Digital Invitations · NavigatorsLab</title>`,
+      `<meta name="description" content="Create interactive multi-faith & global digital invitations with 40 cultural templates, 17 hands-on rituals, 12 cover animations, Google Lyria music, PIN privacy & live RSVPs — free on NavigatorsLab." />`,
+      `<link rel="canonical" href="${escapeHtml(studioUrl)}" />`,
+      `<meta property="og:type" content="website" />`,
+      `<meta property="og:url" content="${escapeHtml(studioUrl)}" />`,
+      `<meta property="og:title" content="InviteCraft Studio — 40 Interactive Cultural Digital Invitations" />`,
+      `<meta property="og:description" content="40 multi-faith & global templates, 17 hands-on rituals (Ramadan sunset lanterns, Hanukkah Menorah, Jaipur Diyas, Kyoto Shoji, 2030 Hologram), Google Lyria music & PIN-protected RSVPs." />`,
+      `<meta property="og:image" content="${escapeHtml(studioOgImg)}" />`,
+      `<meta property="og:image:type" content="image/webp" />`,
+      `<meta property="twitter:card" content="summary_large_image" />`,
+      `<meta property="twitter:image" content="${escapeHtml(studioOgImg)}" />`,
+      `<script type="application/ld+json">${studioLdJson}</script>`,
+    ].join("\n    ");
+    html = html.replace(/<title>[\s\S]*?<\/title>/, studioTags);
+  } else if (candidateSlug) {
     // Prevent bad actors from exploiting navigatorslab.com SEO authority via user-generated slugs
     extraHeaders["X-Robots-Tag"] = "noindex, nofollow";
 
@@ -2354,6 +2508,29 @@ export default {
   async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const { logicalPath, mountPrefix } = normalizePathname(url.pathname);
+
+    if (logicalPath === "/sitemap.xml" && (request.method === "GET" || request.method === "HEAD")) {
+      const baseUrl = getBaseShareOrigin(request, env);
+      return new Response(buildSitemapXml(baseUrl), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/xml; charset=utf-8",
+          "Cache-Control": "public, max-age=3600",
+          ...SECURITY_HEADERS,
+        },
+      });
+    }
+
+    if (
+      (logicalPath === "/server.json" || logicalPath === "/.well-known/mcp/server-card.json") &&
+      (request.method === "GET" || request.method === "HEAD")
+    ) {
+      const baseUrl = getBaseShareOrigin(request, env);
+      return jsonResponse(buildMcpServerCardJson(baseUrl), 200, {
+        "Cache-Control": "public, max-age=300",
+        "Access-Control-Allow-Origin": "*",
+      });
+    }
 
     if (logicalPath === "/llms.txt" && (request.method === "GET" || request.method === "HEAD")) {
       const baseUrl = getBaseShareOrigin(request, env);

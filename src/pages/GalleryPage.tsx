@@ -16,12 +16,45 @@ import "../styles/studio.css";
 
 const DRAFT_KEY = "nl_invitecraft_draft_v5";
 
+function getInitialGalleryFilter(): { category: "All" | ShowcaseCategory; query: string } {
+  if (typeof window === "undefined") return { category: "All", query: "" };
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const rawCat = (params.get("category") ?? "").trim().toLowerCase();
+    const matchedCat = SHOWCASE_CATEGORIES.find(
+      (c) => c.toLowerCase() === rawCat || c.toLowerCase().replace(/[^a-z0-9]+/g, "-") === rawCat
+    );
+    const rawQ = (params.get("q") ?? "").trim().slice(0, 80);
+    return { category: matchedCat ?? "All", query: rawQ };
+  } catch {
+    return { category: "All", query: "" };
+  }
+}
+
 export const GalleryPage: React.FC = () => {
-  const [category, setCategory] = useState<"All" | ShowcaseCategory>("All");
-  const [query, setQuery] = useState("");
+  const initial = useMemo(() => getInitialGalleryFilter(), []);
+  const [category, setCategory] = useState<"All" | ShowcaseCategory>(initial.category);
+  const [query, setQuery] = useState(initial.query);
   const [previewExample, setPreviewExample] = useState<ShowcaseExample | null>(null);
   const [playingTrackId, setPlayingTrackId] = useState<string | null>(null);
   const audioRef = useRef<AmbientChimePlayer | null>(null);
+
+  const handleSelectCategory = (nextCat: "All" | ShowcaseCategory) => {
+    setCategory(nextCat);
+    if (typeof window !== "undefined") {
+      try {
+        const url = new URL(window.location.href);
+        if (nextCat === "All") {
+          url.searchParams.delete("category");
+        } else {
+          url.searchParams.set("category", nextCat);
+        }
+        window.history.replaceState({}, "", url.toString());
+      } catch {
+        // ignore URL update issues
+      }
+    }
+  };
 
   useEffect(() => {
     const player = new AmbientChimePlayer();
@@ -174,7 +207,7 @@ export const GalleryPage: React.FC = () => {
                 key={cat}
                 type="button"
                 className={`st-subtab ${category === cat ? "is-active" : ""}`}
-                onClick={() => setCategory(cat)}
+                onClick={() => handleSelectCategory(cat)}
               >
                 {cat} ({count})
               </button>

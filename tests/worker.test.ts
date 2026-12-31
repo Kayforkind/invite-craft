@@ -952,13 +952,37 @@ describe("Cloudflare Worker API, Server-Side PIN Gates, Per-Event PINs & Forgot-
   it("exposes AI-Agent discovery (/llms.txt, /api/catalog, /api/openapi.json) and Remote Streamable-HTTP MCP Server (/mcp) with security & prompt-injection fencing", async () => {
     const { env, registrations, telemetry } = createMockEnvWithLedgers();
 
-    // 1. /invite/llms.txt
+    // 1. /invite/llms.txt, /invite/sitemap.xml, /invite/server.json & category SEO OG tags
     const llmsRes = await worker.fetch(new Request("https://navigatorslab.com/invite/llms.txt"), env);
     expect(llmsRes.status).toBe(200);
     expect(llmsRes.headers.get("Content-Type")).toContain("text/plain");
     const llmsText = await llmsRes.text();
     expect(llmsText).toContain("https://navigatorslab.com/invite/mcp");
     expect(llmsText).toContain("list_cultural_catalog");
+
+    const smRes = await worker.fetch(new Request("https://navigatorslab.com/invite/sitemap.xml"), env);
+    expect(smRes.status).toBe(200);
+    expect(smRes.headers.get("Content-Type")).toContain("application/xml");
+    const smXml = await smRes.text();
+    expect(smXml).toContain("https://navigatorslab.com/invite/gallery?category=Islam");
+
+    const srvCardRes = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/.well-known/mcp/server-card.json"),
+      env
+    );
+    expect(srvCardRes.status).toBe(200);
+    const srvCard = (await srvCardRes.json()) as { name: string; remotes: Array<{ type: string; url: string }> };
+    expect(srvCard.name).toBe("io.github.Kayforkind/invite-craft");
+    expect(srvCard.remotes[0]?.type).toBe("streamable-http");
+
+    const islamGalRes = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/gallery?category=Islam"),
+      env
+    );
+    expect(islamGalRes.status).toBe(200);
+    const islamGalHtml = await islamGalRes.text();
+    expect(islamGalHtml).toContain("Islamic Digital Invitations");
+    expect(islamGalHtml).toContain("/invite/showcase/ramadan-crescent-majlis.webp");
 
     // 2. /invite/api/catalog with filter
     const catRes = await worker.fetch(
