@@ -74,6 +74,7 @@ const CSP_POLICY = [
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com data:",
   "img-src 'self' data: blob:",
+  "media-src 'self' https://navigatorslab.com",
   "frame-src https://maps.google.com https://www.google.com",
   "connect-src 'self'",
   "object-src 'none'",
@@ -1475,10 +1476,11 @@ async function serveAssetWithOptionalSsr(
 ): Promise<Response> {
   const url = new URL(request.url);
 
-  // Serve static built assets & curated WebP showcase gallery cleanly
+  // Serve static built assets, curated WebP showcase plates & Google Lyria MP3 tracks cleanly
   if (
     logicalPath.startsWith("/assets/") ||
     logicalPath.startsWith("/showcase/") ||
+    logicalPath.startsWith("/music/") ||
     logicalPath === "/favicon.ico"
   ) {
     const assetUrl = new URL(logicalPath, url.origin);
@@ -1486,8 +1488,8 @@ async function serveAssetWithOptionalSsr(
     const headers = new Headers();
     resp.headers.forEach((v, k) => headers.set(k, v));
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) headers.set(k, v);
-    if (logicalPath.startsWith("/showcase/")) {
-      headers.set("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");
+    if (logicalPath.startsWith("/showcase/") || logicalPath.startsWith("/music/")) {
+      headers.set("Cache-Control", "public, max-age=604800, immutable");
     }
     return new Response(await resp.arrayBuffer(), { status: resp.status, headers });
   }

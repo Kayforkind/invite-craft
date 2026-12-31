@@ -7,6 +7,11 @@ export const THEME_IDS = [
   "emerald-arch",
   "botanical-garden",
   "midnight-deco",
+  "cathedral-gold",
+  "sapphire-silver",
+  "saffron-royal",
+  "kyoto-cedar",
+  "hacienda-terracotta",
 ] as const;
 
 export type ThemeId = (typeof THEME_IDS)[number];
@@ -45,11 +50,22 @@ export const PARTICLE_STYLES = [
 export type ParticleStyle = (typeof PARTICLE_STYLES)[number];
 
 export const MUSIC_PRESETS = [
+  "cathedral-strings",
+  "jerusalem-klezmer-harp",
+  "andalusian-oud-nay",
+  "royal-sitar-shehnai",
+  "kyoto-zen-koto",
+  "italian-villa-harp",
+  "hacienda-classical-guitar",
+  "botanical-piano-celesta",
+  "midnight-jazz-lounge",
+  "sanctuary-peace-strings",
+  "none",
+  // Legacy preset IDs retained for backward compatibility with previously published D1 invites
   "royal-harp",
   "sitar-glow",
   "piano-box",
   "gala-chimes",
-  "none",
 ] as const;
 export type MusicPreset = (typeof MUSIC_PRESETS)[number];
 
@@ -219,7 +235,7 @@ export const inviteConfigSchema = z.object({
   layoutTarget: z.enum(LAYOUT_TARGETS).default("auto"),
   mapDisplayMode: z.enum(MAP_DISPLAY_MODES).default("embed"),
   particleStyle: z.enum(PARTICLE_STYLES).default("petals"),
-  musicPreset: z.enum(MUSIC_PRESETS).default("royal-harp"),
+  musicPreset: z.enum(MUSIC_PRESETS).default("cathedral-strings"),
   customPalette: customPaletteSchema.default({}),
 
   // Cover & Hero copy

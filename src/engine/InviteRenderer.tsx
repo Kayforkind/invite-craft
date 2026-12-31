@@ -27,6 +27,7 @@ import {
   type RsvpSubmission,
 } from "../../shared/schema";
 import { normalizePin, verifyPinOffline } from "../../shared/pinCrypto";
+import { resolveMusicTrack } from "../../shared/musicCatalog";
 import { THEMES } from "../../shared/themes";
 import { InvitePinGate } from "../components/InvitePinGate";
 import { resolveShowcaseUrl } from "../../shared/showcaseCatalog";
@@ -161,9 +162,13 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
   const [copiedAddr, setCopiedAddr] = useState(false);
   const [calSaved, setCalSaved] = useState(false);
 
-  // Audio player
+  // Audio player (Google Lyria 4 instrumental soundtracks)
   const audioRef = useRef<AmbientChimePlayer | null>(null);
   const [audioPlaying, setAudioPlaying] = useState(false);
+  const activeLyriaTrack = useMemo(
+    () => resolveMusicTrack(config.musicPreset),
+    [config.musicPreset]
+  );
 
   // Desktop companion QR SVG
   const [qrSvg, setQrSvg] = useState("");
@@ -1599,25 +1604,31 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
         </div>
       )}
 
-      {/* Floating Ambient Audio Visualizer Toggle */}
-      {config.features.ambientMusic && config.musicPreset !== "none" && (
+      {/* Floating Google Lyria Soundtrack Visualizer Pill */}
+      {config.features.ambientMusic && activeLyriaTrack && (
         <button
           type="button"
           className={`ic-audio-fab ${audioPlaying ? "is-playing" : ""}`}
-          aria-label={audioPlaying ? "Pause ambient music" : "Play ambient music"}
-          title={audioPlaying ? "Pause ambient music" : "Play ambient music"}
+          aria-label={
+            audioPlaying
+              ? `Pause ${activeLyriaTrack.title} soundtrack`
+              : `Play ${activeLyriaTrack.title} soundtrack`
+          }
+          title={`${activeLyriaTrack.title} — ${activeLyriaTrack.instruments} (Google Lyria)`}
           onClick={handleToggleAudio}
         >
           {audioPlaying ? (
-            <>
+            <span className="ic-eq-group" aria-hidden="true">
               <span className="ic-eq-bar" />
               <span className="ic-eq-bar" />
               <span className="ic-eq-bar" />
-            </>
+            </span>
           ) : (
-            <Volume2 size={18} />
+            <Volume2 size={15} />
           )}
-          {!audioPlaying && <span className="sr-only">Play music</span>}
+          <span className="ic-audio-label">
+            {audioPlaying ? activeLyriaTrack.title : `Play · ${activeLyriaTrack.title}`}
+          </span>
           {audioPlaying && <VolumeX size={0} aria-hidden="true" />}
         </button>
       )}

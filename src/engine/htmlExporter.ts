@@ -4,6 +4,7 @@ import {
   type InviteConfig,
 } from "../../shared/schema";
 import { hashPinOffline, isValidPin } from "../../shared/pinCrypto";
+import { resolveMusicTrack } from "../../shared/musicCatalog";
 import { THEMES } from "../../shared/themes";
 import {
   buildAppleMapsUrl,
@@ -58,12 +59,17 @@ export function generateStandaloneHtml(config: InviteConfig): string {
     }
   }
 
+  const lyriaTrack = config.features.ambientMusic ? resolveMusicTrack(config.musicPreset) : null;
+  const lyriaAudioUrl = lyriaTrack ? `https://navigatorslab.com/invite${lyriaTrack.src}` : "";
+
   const safeData = escapeJsonForHtmlScript({
     eventDateIso: config.eventDateIso,
     icsRaw,
     venueCopy: [config.venueName, config.venueAddress].filter(Boolean).join(", "),
     headline: config.headline,
     musicPreset: config.features.ambientMusic ? config.musicPreset : "none",
+    musicUrl: lyriaAudioUrl,
+    musicTitle: lyriaTrack?.title ?? "",
     rsvpEmail: config.rsvpEmailFallback,
     layoutTarget: config.layoutTarget,
     eventsCount: config.events.length,
@@ -199,7 +205,7 @@ main.shell{width:100%;max-width:470px;margin:0 auto;padding:20px 16px 80px;displ
 .highlight{border-radius:22px;padding:28px 22px;background:linear-gradient(145deg,var(--cover-bg),var(--cover-alt));color:var(--cover-ink);text-align:center}
 .highlight h3{font-family:var(--display);font-size:1.95rem;margin:6px 0}
 .input{width:100%;padding:11px 14px;border-radius:12px;border:1px solid var(--border);background:var(--surface);color:var(--ink);font:inherit;font-size:.88rem;margin-bottom:10px}
-.fab{position:fixed;right:16px;bottom:18px;z-index:40;width:46px;height:46px;border-radius:999px;border:1px solid var(--border);background:var(--card);color:var(--primary);box-shadow:0 10px 24px rgba(0,0,0,.16);cursor:pointer;font-weight:700}
+.fab{position:fixed;right:16px;bottom:18px;z-index:40;height:42px;padding:0 14px;border-radius:999px;border:1px solid var(--border);background:var(--card);color:var(--primary);box-shadow:0 10px 24px rgba(0,0,0,.16);cursor:pointer;font-weight:600;font-size:.74rem}
 footer{text-align:center;font-size:.76rem;color:var(--muted)}footer a{color:var(--primary);font-weight:600;text-decoration:none}
 </style>
 </head>
@@ -348,7 +354,7 @@ ${
   </div>
 </main>
 
-${config.features.ambientMusic && config.musicPreset !== "none" ? `<button type="button" class="fab" id="audioBtn" aria-label="Toggle music">♪</button>` : ""}
+${lyriaTrack ? `<button type="button" class="fab" id="audioBtn" aria-label="Toggle Google Lyria music">♪ ${escapeHtml(lyriaTrack.title)}</button>` : ""}
 
 <script>
 (function(){
@@ -497,22 +503,17 @@ ${config.features.ambientMusic && config.musicPreset !== "none" ? `<button type=
     });
   }
   const audioBtn = document.getElementById('audioBtn');
-  if (audioBtn && DATA.musicPreset !== 'none') {
-    let ctx = null, iv = null, step = 0;
-    const notes = [293.66, 369.99, 440, 587.33, 659.25, 587.33, 440, 329.63];
-    const play = () => {
-      if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
-      if (ctx.state === 'suspended') ctx.resume();
-      const o = ctx.createOscillator(), g = ctx.createGain();
-      o.type = 'triangle'; o.frequency.value = notes[step++ % notes.length];
-      g.gain.setValueAtTime(0.0001, ctx.currentTime);
-      g.gain.linearRampToValueAtTime(0.05, ctx.currentTime + 0.04);
-      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 1.4);
-      o.connect(g); g.connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 1.45);
+  if (audioBtn && DATA.musicUrl) {
+    const audio = new Audio(DATA.musicUrl);
+    audio.loop = true;
+    audio.volume = 0.6;
+    let playing = false;
+    const syncBtn = () => {
+      audioBtn.textContent = (playing ? '❚❚ ' : '♪ ') + (DATA.musicTitle || 'Lyria Music');
     };
     audioBtn.addEventListener('click', () => {
-      if (iv) { clearInterval(iv); iv = null; audioBtn.textContent = '♪'; }
-      else { play(); iv = setInterval(play, 720); audioBtn.textContent = '❚❚'; }
+      if (playing) { audio.pause(); playing = false; syncBtn(); }
+      else { audio.play().then(() => { playing = true; syncBtn(); }).catch(() => { playing = false; syncBtn(); }); }
     });
   }
 })();

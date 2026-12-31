@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "qrcode";
 import {
   ArrowLeft,
@@ -16,7 +16,9 @@ import {
   MapPin,
   Monitor,
   Moon,
+  Music2,
   Palette,
+  Play,
   Plus,
   QrCode,
   RefreshCw,
@@ -28,6 +30,7 @@ import {
   Sliders,
   Smartphone,
   Sparkles,
+  Square,
   Sun,
   Trash2,
   Unlock,
@@ -40,7 +43,6 @@ import {
   COVER_STYLES,
   EVENT_ICONS,
   inviteConfigSchema,
-  MUSIC_PRESETS,
   PARTICLE_STYLES,
   sanitizeSlug,
   type CoverStyle,
@@ -55,6 +57,7 @@ import {
   type ThemeId,
 } from "../../shared/schema";
 import { auditInviteContent, isAllowedMapUrl } from "../../shared/contentGuard";
+import { LYRIA_TRACKS, resolveMusicTrack } from "../../shared/musicCatalog";
 import { generateRandomPin, isValidPin } from "../../shared/pinCrypto";
 import {
   resolveShowcaseUrl,
@@ -67,6 +70,7 @@ import {
 import { clonePreset, THEME_LIST, THEMES } from "../../shared/themes";
 import { encodeConfigToHash } from "../../shared/urlCodec";
 import { ForgotPinModal, saveToHostVault } from "../components/ForgotPinModal";
+import { AmbientChimePlayer } from "../engine/audioEngine";
 import { InviteRenderer, type InviteSectionId } from "../engine/InviteRenderer";
 import { generateStandaloneHtml } from "../engine/htmlExporter";
 import { processImageToWebp } from "../engine/webpProcessor";
@@ -84,40 +88,64 @@ interface HostedState {
   mode: "hosted" | "hash";
 }
 
-const STORAGE_DRAFT_KEY = "nl_invitecraft_draft_v3";
+const STORAGE_DRAFT_KEY = "nl_invitecraft_draft_v4";
 const STORAGE_HOSTED_KEY = "nl_invitecraft_hosted_v1";
 
 const OCCASION_OPTIONS = [
-  "Christian Wedding",
-  "Baptism & Christening",
-  "Christmas Eve",
-  "Jewish Wedding",
-  "Bar / Bat Mitzvah",
-  "Hanukkah & Shabbat",
+  "Christian Cathedral Wedding",
+  "Eastern Orthodox Crowning",
+  "Infant Baptism & Christening",
+  "First Holy Communion",
+  "Christmas Eve Candlelight",
+  "Easter Sunrise Cloister",
+  "Jewish Chuppah Wedding",
+  "Bar Mitzvah Celebration",
+  "Bat Mitzvah Gala",
+  "Passover Seder Feast",
+  "Hanukkah Candlelight Salon",
   "Nikah & Walima",
-  "Eid Mubarak",
-  "Iftar & Aqiqah",
-  "Hindu Wedding",
-  "Diwali & Puja",
-  "Anand Karaj",
-  "Buddhist Blessing",
-  "Interfaith Unity",
-  "Wedding",
-  "Destination Wedding",
-  "Tea Ceremony",
-  "Engagement",
-  "25th Anniversary",
-  "Housewarming",
-  "Baby Shower",
-  "Quinceañera",
-  "30th Gala",
-  "40th Birthday",
-  "Graduation",
-  "Executive Summit",
-  "Charity Art Gala",
-  "Retirement Tribute",
+  "Eid Mubarak Feast",
+  "Mehndi & Qawwali Night",
+  "Ramadan Grand Iftar",
+  "Aqiqah & Naming Blessing",
+  "Hindu Royal Palace Wedding",
+  "South Indian Temple Muhurtham",
+  "Royal Sangeet & Mehendi",
+  "Diwali Festival of Lights",
+  "Sikh Anand Karaj",
+  "Buddhist Lotus Blessing",
+  "Shinto Shrine Wedding",
+  "Persian Sofreh Aghd",
+  "Jain Marble Temple Blessing",
+  "Parsi Navjote & Heritage Feast",
+  "Lake Como Villa Wedding",
+  "Chinese Imperial Tea Ceremony",
+  "Korean Hanok Paebaek",
+  "Santorini Cliffside Vows",
+  "Nigerian Royal Owambe",
+  "French Château Wedding",
+  "Quinceañera Hacienda Gala",
+  "Black-Tie Penthouse Gala",
+  "Silver & Golden Anniversary",
+  "Grand Estate Jubilee",
+  "Conservatory Baby Shower",
+  "Executive Leadership Summit",
+  "Charity Art & Museum Gala",
   "Celebration of Life",
 ];
+
+const THEME_MONOGRAMS: Record<ThemeId, string> = {
+  "cathedral-gold": "G&D",
+  "sapphire-silver": "D&M",
+  "emerald-arch": "Z&A",
+  "crimson-folio": "A&A",
+  "saffron-royal": "ॐ",
+  "kyoto-cedar": "花",
+  "ivory-wax": "C&J",
+  "botanical-garden": "✿",
+  "hacienda-terracotta": "XV",
+  "midnight-deco": "VIP",
+};
 
 const COVER_LABELS: Record<CoverStyle, string> = {
   book: "Hardbound Book (3D Open)",
@@ -125,14 +153,6 @@ const COVER_LABELS: Record<CoverStyle, string> = {
   "arch-slide": "Emerald Arch (Slide to Unseal)",
   "botanical-fold": "Botanical Floral Gate",
   "deco-pass": "Art Deco Gold VIP Pass",
-};
-
-const MUSIC_LABELS: Record<MusicPreset, string> = {
-  "sitar-glow": "Warm Raga Glow",
-  "royal-harp": "Royal Harp Arpeggio",
-  "piano-box": "Soft Music Box",
-  "gala-chimes": "Champagne Gala Chimes",
-  none: "Silent (No Music)",
 };
 
 const PARTICLE_LABELS: Record<ParticleStyle, string> = {
@@ -192,14 +212,14 @@ const StockArtPicker: React.FC<{
           value={artCat}
           onChange={(e) => setArtCat(e.target.value)}
         >
-          <option value="All">All 24 Artworks</option>
+          <option value="All">All {SHOWCASE_ARTWORK.length} Artworks</option>
           <option value="Christian">Christian</option>
           <option value="Judaism">Judaism</option>
           <option value="Islam">Islam</option>
-          <option value="Other Faiths">Other Faiths</option>
-          <option value="Weddings">Weddings</option>
-          <option value="Garden & Family">Garden &amp; Family</option>
-          <option value="Gala & Community">Gala &amp; Community</option>
+          <option value="Hindu & Dharmic">Hindu &amp; Dharmic</option>
+          <option value="World Faiths">World Faiths</option>
+          <option value="Global Weddings">Global Weddings</option>
+          <option value="Milestones & Galas">Milestones &amp; Galas</option>
         </select>
       </div>
       <div className="st-art-strip">
@@ -239,6 +259,43 @@ export const StudioApp: React.FC = () => {
   const [studioTheme, setStudioTheme] = useState<"bento" | "blueprint">("bento");
   const [coverResetKey, setCoverResetKey] = useState(0);
   const [previewPinLock, setPreviewPinLock] = useState(false);
+
+  // Studio Google Lyria live soundtrack auditioning
+  const studioAudioRef = useRef<AmbientChimePlayer | null>(null);
+  const [studioAudioPlaying, setStudioAudioPlaying] = useState(false);
+  const selectedLyriaTrack = useMemo(
+    () => resolveMusicTrack(config.musicPreset),
+    [config.musicPreset]
+  );
+
+  useEffect(() => {
+    const player = new AmbientChimePlayer();
+    studioAudioRef.current = player;
+    return () => {
+      player.dispose();
+      studioAudioRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    studioAudioRef.current?.setPreset(config.musicPreset);
+    if (!config.features.ambientMusic || config.musicPreset === "none") {
+      studioAudioRef.current?.stop();
+      setStudioAudioPlaying(false);
+    }
+  }, [config.musicPreset, config.features.ambientMusic]);
+
+  const handleToggleStudioAudio = () => {
+    if (!studioAudioRef.current || config.musicPreset === "none") return;
+    if (!config.features.ambientMusic) {
+      setConfig((prev) => ({
+        ...prev,
+        features: { ...prev.features, ambientMusic: true },
+      }));
+    }
+    const playing = studioAudioRef.current.toggle(config.musicPreset);
+    setStudioAudioPlaying(playing);
+  };
 
   // Publishing & sharing state
   const [hosted, setHosted] = useState<HostedState | null>(() => {
@@ -858,10 +915,10 @@ export const StudioApp: React.FC = () => {
 
           {studioMode === "quick" ? (
             <>
-              {/* Bento Card 1: 28 Multi-Faith & Event Examples + 5 Tactile Themes */}
+              {/* Bento Card 1: 40 Luxury Multi-Faith & Global Examples + 10 Signature Themes */}
               <section className="st-bento-card">
                 <div className="st-card-head">
-                  <h2 className="st-card-title">Choose Theme &amp; Examples</h2>
+                  <h2 className="st-card-title">10 Luxury Themes &amp; {SHOWCASE_EXAMPLES.length} Examples</h2>
                   <button
                     type="button"
                     className="st-small-btn"
@@ -889,15 +946,7 @@ export const StudioApp: React.FC = () => {
                             color: t.palette.coverInk,
                           }}
                         >
-                          {t.id === "crimson-folio"
-                            ? "A&A"
-                            : t.id === "ivory-wax"
-                            ? "C&J"
-                            : t.id === "emerald-arch"
-                            ? "Z&A"
-                            : t.id === "botanical-garden"
-                            ? "✿"
-                            : "XXX"}
+                          {THEME_MONOGRAMS[t.id]}
                         </div>
                         <span className="st-theme-name">{t.name}</span>
                       </button>
@@ -913,6 +962,52 @@ export const StudioApp: React.FC = () => {
                   >
                     Load Sample
                   </button>
+                </div>
+
+                {/* Google Lyria Soundtrack Selector + Live Studio Audition */}
+                <div className="st-music-box">
+                  <div className="st-music-head">
+                    <span className="st-music-badge">
+                      <Music2 size={12} /> Google Lyria Soundtrack
+                    </span>
+                    {selectedLyriaTrack && (
+                      <span className="st-card-sub">{selectedLyriaTrack.instruments}</span>
+                    )}
+                  </div>
+                  <div className="st-music-row">
+                    <select
+                      className="st-select"
+                      aria-label="Google Lyria Soundtrack"
+                      value={selectedLyriaTrack ? selectedLyriaTrack.id : "none"}
+                      onChange={(e) => {
+                        const val = e.target.value as MusicPreset;
+                        updateConfig("musicPreset", val);
+                        if (val !== "none" && !config.features.ambientMusic) {
+                          setConfig((prev) => ({
+                            ...prev,
+                            musicPreset: val,
+                            features: { ...prev.features, ambientMusic: true },
+                          }));
+                        }
+                      }}
+                    >
+                      {LYRIA_TRACKS.map((track) => (
+                        <option key={track.id} value={track.id}>
+                          ♪ {track.title}
+                        </option>
+                      ))}
+                      <option value="none">Silent (No Music)</option>
+                    </select>
+                    <button
+                      type="button"
+                      className={`st-music-preview-btn ${studioAudioPlaying ? "is-playing" : ""}`}
+                      disabled={!selectedLyriaTrack}
+                      onClick={handleToggleStudioAudio}
+                    >
+                      {studioAudioPlaying ? <Square size={12} /> : <Play size={12} />}
+                      {studioAudioPlaying ? "Stop" : "Listen"}
+                    </button>
+                  </div>
                 </div>
               </section>
 
@@ -931,6 +1026,9 @@ export const StudioApp: React.FC = () => {
                         value={config.occasion}
                         onChange={(e) => updateConfig("occasion", e.target.value)}
                       >
+                        {!OCCASION_OPTIONS.includes(config.occasion) && (
+                          <option value={config.occasion}>{config.occasion}</option>
+                        )}
                         {OCCASION_OPTIONS.map((opt) => (
                           <option key={opt} value={opt}>
                             {opt}
@@ -1285,18 +1383,30 @@ export const StudioApp: React.FC = () => {
                         </select>
                       </label>
                       <label className="st-label">
-                        Ambient Soundscape
-                        <select
-                          className="st-select"
-                          value={config.musicPreset}
-                          onChange={(e) => updateConfig("musicPreset", e.target.value as MusicPreset)}
-                        >
-                          {MUSIC_PRESETS.map((m) => (
-                            <option key={m} value={m}>
-                              {MUSIC_LABELS[m]}
-                            </option>
-                          ))}
-                        </select>
+                        Google Lyria Soundtrack
+                        <div className="st-music-row">
+                          <select
+                            className="st-select"
+                            value={selectedLyriaTrack ? selectedLyriaTrack.id : "none"}
+                            onChange={(e) => updateConfig("musicPreset", e.target.value as MusicPreset)}
+                          >
+                            {LYRIA_TRACKS.map((track) => (
+                              <option key={track.id} value={track.id}>
+                                ♪ {track.title}
+                              </option>
+                            ))}
+                            <option value="none">Silent (No Music)</option>
+                          </select>
+                          <button
+                            type="button"
+                            className={`st-music-preview-btn ${studioAudioPlaying ? "is-playing" : ""}`}
+                            disabled={!selectedLyriaTrack}
+                            onClick={handleToggleStudioAudio}
+                            title={studioAudioPlaying ? "Stop soundtrack preview" : "Preview Google Lyria soundtrack"}
+                          >
+                            {studioAudioPlaying ? <Square size={12} /> : <Play size={12} />}
+                          </button>
+                        </div>
                       </label>
                     </div>
                     <div className="st-field-row">
@@ -2157,22 +2267,22 @@ export const StudioApp: React.FC = () => {
         </button>
       </nav>
 
-      {/* 28-Example Multi-Faith & All-Events Showcase Gallery Modal */}
+      {/* 40-Example Luxury Multi-Faith & Global Showcase Gallery Modal */}
       {examplesModalOpen && (
         <div
           className="st-modal-bg"
           role="dialog"
           aria-modal="true"
-          aria-label={`Browse ${SHOWCASE_EXAMPLES.length} Interactive Invitation Examples`}
+          aria-label={`Browse ${SHOWCASE_EXAMPLES.length} Luxury Invitation Examples`}
         >
           <div className="st-modal is-wide">
             <div className="st-modal-head">
               <div>
                 <h2>
-                  Explore {SHOWCASE_EXAMPLES.length} Religious, Cultural &amp; Life Event Examples
+                  Explore {SHOWCASE_EXAMPLES.length} Luxury Multi-Faith &amp; Global Examples
                 </h2>
                 <span className="st-card-sub">
-                  Covering Christian, Judaism, Islam, Hindu, Sikh, Buddhist, Interfaith, Family, Milestones &amp; Corporate events — every template ships with curated WebP artwork, Google Maps &amp; per-event PIN locks.
+                  Zero generic templates — every example ships with bespoke 1-of-1 editorial WebP art, a matched Google Lyria instrumental soundtrack, verified Google Maps &amp; per-event PINs.
                 </span>
               </div>
               <button type="button" className="st-icon-btn" onClick={() => setExamplesModalOpen(false)}>
@@ -2185,7 +2295,7 @@ export const StudioApp: React.FC = () => {
               className="st-examples-search"
               value={exampleQuery}
               onChange={(e) => setExampleQuery(e.target.value)}
-              placeholder="Search Christian, Judaism, Islam, Sikh, Buddhist, Hindu, Baptism, Chuppah, Nikah, Birthday, Memorial..."
+              placeholder="Search Christian, Orthodox, Judaism, Passover, Islam, Qawwali, Hindu, Sikh, Shinto, Sofreh, Jain, Parsi, Hanok, Santorini, Owambe, Château..."
             />
 
             <div className="st-subtabs" style={{ marginTop: "2px" }}>
@@ -2208,25 +2318,33 @@ export const StudioApp: React.FC = () => {
             </div>
 
             <div className="st-examples-grid">
-              {filteredExamples.map((ex) => (
-                <button
-                  key={ex.id}
-                  type="button"
-                  className="st-example-card"
-                  onClick={() => handleLoadExample(ex)}
-                >
-                  <div className="st-example-img-wrap">
-                    <img src={resolveShowcaseUrl(ex.previewImage)} alt={ex.title} loading="lazy" />
-                    <span className="st-example-badge">{ex.badge}</span>
-                  </div>
-                  <div className="st-example-meta">
-                    <strong>{ex.title}</strong>
-                    <span>
-                      {ex.category} · {THEMES[ex.themeId].name}
-                    </span>
-                  </div>
-                </button>
-              ))}
+              {filteredExamples.map((ex) => {
+                const track = resolveMusicTrack(ex.musicPreset);
+                return (
+                  <button
+                    key={ex.id}
+                    type="button"
+                    className="st-example-card"
+                    onClick={() => handleLoadExample(ex)}
+                  >
+                    <div className="st-example-img-wrap">
+                      <img src={resolveShowcaseUrl(ex.previewImage)} alt={ex.title} loading="lazy" />
+                      <span className="st-example-badge">{ex.badge}</span>
+                    </div>
+                    <div className="st-example-meta">
+                      <strong>{ex.title}</strong>
+                      <span>
+                        {ex.category} · {THEMES[ex.themeId].name}
+                      </span>
+                      {track && (
+                        <span className="st-example-music">
+                          ♪ {track.title}
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>

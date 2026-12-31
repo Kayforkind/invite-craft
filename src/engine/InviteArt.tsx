@@ -297,6 +297,31 @@ export const DefaultStoryBackdrop: React.FC<{ themeId: ThemeId; index: number }>
       ["#121D38", "#324A7A", "#EBD08D"],
       ["#080E1D", "#283B63", "#CFA44E"],
     ],
+    "cathedral-gold": [
+      ["#3D2B1F", "#8A6234", "#F6E2B3"],
+      ["#2E1E14", "#A67C3E", "#FBF0D3"],
+      ["#4B3423", "#C89B3C", "#FCF9F2"],
+    ],
+    "sapphire-silver": [
+      ["#12264A", "#2C528F", "#E6EEF8"],
+      ["#0E1F3D", "#4670B0", "#F0F5FC"],
+      ["#17376E", "#6488C4", "#FFFFFF"],
+    ],
+    "saffron-royal": [
+      ["#9A3412", "#D97706", "#FDE8BA"],
+      ["#7C2D12", "#EA580C", "#FEF3C7"],
+      ["#641F09", "#B45309", "#FFFBF2"],
+    ],
+    "kyoto-cedar": [
+      ["#7C3B48", "#C88B97", "#FBF8F5"],
+      ["#5E2B38", "#B06D78", "#F8E8EB"],
+      ["#362B38", "#9E6370", "#F9F3EE"],
+    ],
+    "hacienda-terracotta": [
+      ["#7E1D42", "#C95A6E", "#FCE3C2"],
+      ["#621431", "#D98A4E", "#FFF1E6"],
+      ["#4D0F27", "#9D2452", "#FCEBE3"],
+    ],
   };
 
   const stops = palettes[themeId][index % 3] ?? ["#6B1226", "#C99A49", "#FBF5F0"];

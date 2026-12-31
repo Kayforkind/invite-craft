@@ -23,6 +23,7 @@ import {
   verifySecretPbkdf2,
   verifyUnlockToken,
 } from "../shared/pinCrypto";
+import { LYRIA_TRACKS, resolveMusicTrack } from "../shared/musicCatalog";
 import { clonePreset, THEME_LIST } from "../shared/themes";
 import {
   SHOWCASE_ARTWORK,
@@ -41,25 +42,41 @@ import {
 import { decodeConfigFromHash, encodeConfigToHash } from "../shared/urlCodec";
 import { generateStandaloneHtml } from "../src/engine/htmlExporter";
 
-describe("Schema validation, 28 Multi-Faith & Global Showcase Examples, and security sanitization", () => {
-  it("starts with Christian, Judaism, Islam, and Other Religions and validates all 28 examples with zero false positives", () => {
-    expect(SHOWCASE_EXAMPLES.length).toBe(28);
-    expect(SHOWCASE_ARTWORK.length).toBe(24);
-    expect(SHOWCASE_CATEGORIES.slice(0, 4)).toEqual([
+describe("Schema validation, 40 Luxury Multi-Faith & Global Examples, 10 Themes, 10 Google Lyria Tracks & Security", () => {
+  it("starts with Christian, Judaism, Islam, Hindu & Dharmic, World Faiths, ships 40 unique-cover examples and 10 Lyria tracks", () => {
+    expect(THEME_LIST.length).toBe(10);
+    expect(LYRIA_TRACKS.length).toBe(10);
+    expect(SHOWCASE_EXAMPLES.length).toBe(40);
+    expect(SHOWCASE_ARTWORK.length).toBe(41);
+    expect(SHOWCASE_CATEGORIES.slice(0, 5)).toEqual([
       "Christian",
       "Judaism",
       "Islam",
-      "Other Religions",
+      "Hindu & Dharmic",
+      "World Faiths",
     ]);
     expect(SHOWCASE_EXAMPLES[0]?.category).toBe("Christian");
-    expect(SHOWCASE_EXAMPLES[3]?.category).toBe("Judaism");
-    expect(SHOWCASE_EXAMPLES[6]?.category).toBe("Islam");
-    expect(SHOWCASE_EXAMPLES[9]?.category).toBe("Other Religions");
+    expect(SHOWCASE_EXAMPLES[6]?.category).toBe("Judaism");
+    expect(SHOWCASE_EXAMPLES[11]?.category).toBe("Islam");
+    expect(SHOWCASE_EXAMPLES[16]?.category).toBe("Hindu & Dharmic");
+    expect(SHOWCASE_EXAMPLES[21]?.category).toBe("World Faiths");
+
+    // Zero duplicate cover art across all 40 luxury examples
+    const coverSet = new Set(SHOWCASE_EXAMPLES.map((ex) => ex.previewImage));
+    expect(coverSet.size).toBe(40);
+
+    // Legacy music preset fallback mapping works seamlessly
+    expect(resolveMusicTrack("royal-harp")?.id).toBe("italian-villa-harp");
+    expect(resolveMusicTrack("sitar-glow")?.id).toBe("royal-sitar-shehnai");
+    expect(resolveMusicTrack("piano-box")?.id).toBe("botanical-piano-celesta");
+    expect(resolveMusicTrack("gala-chimes")?.id).toBe("midnight-jazz-lounge");
+    expect(resolveMusicTrack("none")).toBeNull();
 
     for (const theme of THEME_LIST) {
       const preset = clonePreset(theme.id);
       expect(inviteConfigSchema.safeParse(preset).success).toBe(true);
       expect(auditInviteContent(preset).ok).toBe(true);
+      expect(resolveMusicTrack(preset.musicPreset)).not.toBeNull();
     }
 
     for (const ex of SHOWCASE_EXAMPLES) {
@@ -68,6 +85,8 @@ describe("Schema validation, 28 Multi-Faith & Global Showcase Examples, and secu
       expect(parsed.success, `Preset ${ex.id} schema failed`).toBe(true);
       const audit = auditInviteContent(cfg, ex.id);
       expect(audit.ok, `Preset ${ex.id} falsely flagged: ${audit.reasons.join("; ")}`).toBe(true);
+      // Every example must pair with a real Google Lyria track
+      expect(resolveMusicTrack(cfg.musicPreset), `Preset ${ex.id} missing Lyria track`).not.toBeNull();
       // Every example must have invitation PIN & per-event PINs ready out of the box
       expect(cfg.accessControl.invitePinEnabled).toBe(true);
       expect(isValidPin(cfg.accessControl.invitePin)).toBe(true);
@@ -233,9 +252,10 @@ describe("Zero-backend URL hash codec & Standalone Single-File HTML Export (Zero
     expect(verifyPinOffline(preset.events[0]!.pin, decoded?.events[0]?.pinHash || "")).toBe(true);
   });
 
-  it("exports valid self-contained HTML with Invitation PIN gate & Per-Event PIN locks and zero plaintext PIN leakage", () => {
+  it("exports valid self-contained HTML with Google Lyria MP3 soundtrack, Invitation PIN gate & Per-Event PIN locks and zero plaintext PIN leakage", () => {
     for (const theme of THEME_LIST) {
       const cfg = clonePreset(theme.id);
+      const track = resolveMusicTrack(cfg.musicPreset);
       cfg.headline = `Test </script><img src=x onerror=alert(1)> ${theme.name}`;
       cfg.accessControl.invitePinEnabled = true;
       cfg.accessControl.invitePin = "Z9X8Q7";
@@ -245,6 +265,7 @@ describe("Zero-backend URL hash codec & Standalone Single-File HTML Export (Zero
       expect(html).toContain("https://maps.google.com/maps?q=");
       expect(html).toContain(`id="pinGate"`);
       expect(html).toContain("sha256_v1$");
+      expect(html).toContain(`https://navigatorslab.com/invite${track!.src}`);
       expect(html).not.toContain("Z9X8Q7"); // Plaintext PIN must NEVER appear in exported HTML!
       expect(html).not.toContain("<img src=x onerror=alert(1)>");
     }

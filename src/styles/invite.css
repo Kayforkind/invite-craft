@@ -1374,24 +1374,41 @@ body,
   font-size: 0.9rem;
 }
 
-/* Floating Audio Visualizer Button */
+/* Floating Google Lyria Soundtrack Pill */
 .ic-audio-fab {
   position: fixed;
   right: 16px;
   bottom: 18px;
   z-index: 35;
-  width: 46px;
-  height: 46px;
+  height: 42px;
+  max-width: min(230px, calc(100vw - 32px));
+  padding: 0 14px;
   border-radius: 999px;
   border: 1px solid var(--ic-border);
   background: var(--ic-card);
   color: var(--ic-primary);
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.16);
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 8px;
   cursor: pointer;
+  font-family: var(--ic-font-body);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.ic-audio-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ic-eq-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5px;
+  flex-shrink: 0;
 }
 
 .ic-stage.is-embedded .ic-audio-fab {

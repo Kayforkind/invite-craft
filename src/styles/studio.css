@@ -793,8 +793,91 @@ body,
 }
 
 .st-example-meta span {
+  display: block;
   font-size: 0.72rem;
   color: var(--nl-muted);
+}
+
+.st-example-music {
+  margin-top: 3px;
+  font-size: 0.68rem !important;
+  font-weight: 600;
+  color: var(--nl-accent) !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Google Lyria Studio Soundtrack Picker & Audition Bar */
+.st-music-box {
+  margin-top: 12px;
+  padding-top: 11px;
+  border-top: 1px dashed var(--nl-border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.st-music-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.st-music-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--nl-accent);
+}
+
+.st-music-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.st-music-row .st-select {
+  flex: 1;
+  min-width: 0;
+}
+
+.st-music-preview-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 7px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--nl-border-strong);
+  background: var(--nl-surface-alt);
+  color: var(--nl-ink);
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: all 0.16s ease;
+}
+
+.st-music-preview-btn:hover:not(:disabled) {
+  border-color: var(--nl-accent);
+  color: var(--nl-accent);
+}
+
+.st-music-preview-btn.is-playing {
+  background: var(--nl-accent);
+  border-color: var(--nl-accent);
+  color: #ffffff;
+}
+
+.st-music-preview-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 /* Built-In Stock Art Strip */
