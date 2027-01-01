@@ -140,6 +140,15 @@ export const GalleryPage: React.FC = () => {
           </a>
         </div>
         <div className="st-right-actions">
+          <a
+            className="st-gh-badge"
+            href="https://glama.ai/mcp/connectors/com.navigatorslab/invite-craft-studio"
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Verified Remote MCP Connector on Glama"
+          >
+            <span>Glama MCP</span>
+          </a>
           <a className="st-publish-btn" style={{ textDecoration: "none" }} href={studioHref}>
             <Sparkles size={14} /> Open Invite Studio
           </a>

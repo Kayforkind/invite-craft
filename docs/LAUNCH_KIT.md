@@ -34,7 +34,7 @@ Everything below is ready to copy-paste. All live URLs, category SEO previews (`
 | **`jaw9c/awesome-remote-mcp-servers`** (1.2k+ ★) | **PR #5525 Opened** (`https://github.com/jaw9c/awesome-remote-mcp-servers/pull/5525`) | Awaiting maintainer merge |
 | **Google Search Console (`navigatorslab.com`)** | **Submitted** (`https://navigatorslab.com/invite/sitemap.xml` + added to root `robots.txt` & `ai-catalog.json`) | Indexing automatically |
 | **PulseMCP** (`https://www.pulsemcp.com/submit`) | **Submitted** (`sqgVaHDQYtPUQBFhVqk8m6wK`); root `https://navigatorslab.com/.well-known/ai-catalog.json` now lists InviteCraft Studio MCP | Resubmit `https://navigatorslab.com/.well-known/ai-catalog.json` if Cloudflare Bot Fight Mode blocked their initial fetch |
-| **Glama Connectors** (`https://glama.ai/mcp/connectors`) | **Needs 1-min GitHub OAuth sign-in + CAPTCHA** | Sign in → Add Server `https://navigatorslab.com/invite/mcp` → once Glama badge URL is live, open PR on `punkpeye/awesome-remote-mcp-servers` (7.2k+ ★) |
+| **Glama Connectors** (`https://glama.ai/mcp/connectors/com.navigatorslab/invite-craft-studio`) | **Approved & Live!** (`badges/score.svg` live) | Backlink added to `navigatorslab.com/invite/` & README; PR opening on `punkpeye/awesome-remote-mcp-servers` (7.2k+ ★) |
 | **MCP.so** (`https://mcp.so/submit`) | **Paid (`$69`–`$99`)** | Optional — skipped free pass |
 | **Smithery** (`smithery.ai/new`) | **Discontinued Oct 31, 2026 (`404`)** | Closed to public submissions |
 
