@@ -85,7 +85,9 @@
 - **Master Invitation PIN:** Server-redacted PBKDF2-HMAC-SHA256 verification. Venue addresses, Google Maps, private photos, RSVPs, and blessings are never returned until the guest enters the PIN.
 - **Per-Event PINs:** Every event in your schedule can carry its own PIN (e.g., private ceremony for immediate family, open banquet for all guests).
 - **Creator Forgot-PIN Recovery:** Click **Reset PINs** in Studio or *"Host? Reset PINs"* on the guest lock screen, authenticate with either your **Host Manage Key** or your **Recovery Passphrase**, generate brand-new PINs, and immediately revoke all previous guest sessions (`pin_version` bump).
-- **Edit on Any Device:** Click **Load Invite** in Studio, paste your slug + Host Manage Key, edit any page, and click **Update Link**.
+- **Edit on Any Device & JSON Backup:** Click **Load Invite** in Studio, paste your slug + Host Manage Key, edit any page, and click **Update Link**. You can also download or restore a local **Export JSON / Import JSON** project backup anytime (no account required).
+- **Direct Template Deep-Links:** Share or bookmark any template directly using `?template=<template-id>` on Studio (`navigatorslab.com/invite/?template=ramadan-iftar-majlis`) or Gallery (`navigatorslab.com/invite/gallery?template=hanukkah-festival-lights`).
+- **Host RSVP Search & Filtering:** Search guest RSVPs by name, dietary choice, allergies, event, or note and filter by `All`, `Accepts`, `Declines`, or `Shuttle`.
 - **Privacy Auto-Archive:** Automatically archive the link `30` or `90` days after the event date (`HTTP 410`).
 
 ---
@@ -102,7 +104,8 @@
 
 AI coding assistants and personal agents can create, preview, publish, and track invitations directly without touching the browser UI:
 
-- **Remote MCP Server:** `https://navigatorslab.com/invite/mcp` (Streamable HTTP JSON-RPC 2.0 — exposes `list_cultural_catalog`, `create_invite_preview`, `publish_invitation`, `generate_guest_magic_links`, `get_rsvp_summary`, and `rotate_invitation_pins`).
+- **Remote MCP Server:** `https://navigatorslab.com/invite/mcp` (Streamable HTTP JSON-RPC 2.0 — exposes **8 tools**: `list_cultural_catalog`, `create_invite_preview`, `publish_invitation`, `update_published_invitation`, `generate_guest_magic_links`, `get_rsvp_summary`, `moderate_guest_blessing`, and `rotate_invitation_pins`, plus `invitecraft://templates/{template_id}`).
+- **Official MCP Registry:** Listed at `io.github.Kayforkind/invite-craft` (`https://registry.modelcontextprotocol.io/v0/servers?search=io.github.Kayforkind/invite-craft`). Also click **AI / MCP** in the Studio topbar for 1-click Claude/Cursor/Antigravity snippets.
 - **Discovery Manifests:** `https://navigatorslab.com/invite/llms.txt`, `https://navigatorslab.com/invite/api/catalog`, and `https://navigatorslab.com/invite/api/openapi.json`.
 - **Installable Agent Skill:** `skills/invite-craft/SKILL.md` (`npx skills add Kayforkind/invite-craft`).
 - Full setup snippets for Antigravity, Claude Code, Cursor, ChatGPT Actions, and `curl` live in **[docs/AI_AGENTS.md](AI_AGENTS.md)**.

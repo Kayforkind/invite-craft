@@ -244,7 +244,7 @@ ${
       <h1>${escapeHtml(config.headline)}</h1>
       <div class="kicker">${escapeHtml(config.coverSubtitle)}</div>
     </div>
-    <button type="button" class="cta-pill">${escapeHtml(config.coverCta || "TAP TO OPEN")}</button>
+    <span class="cta-pill">${escapeHtml(config.coverCta || "TAP TO OPEN")}</span>
   </div>
 </div>`
     : ""
@@ -367,7 +367,7 @@ ${
   </div>
 </main>
 
-${lyriaTrack ? `<button type="button" class="fab" id="audioBtn" aria-label="Toggle Google Lyria music">♪ ${escapeHtml(lyriaTrack.title)}</button>` : ""}
+${lyriaAudioUrl ? `<button type="button" class="fab" id="audioBtn" aria-label="Toggle soundtrack">♪ ${escapeHtml(config.customMusicUrl?.trim() ? "Custom Soundtrack" : lyriaTrack?.title || "Lyria Music")}</button>` : ""}
 
 <script>
 (function(){
@@ -519,7 +519,7 @@ ${lyriaTrack ? `<button type="button" class="fab" id="audioBtn" aria-label="Togg
   if (audioBtn && DATA.musicUrl) {
     const audio = new Audio(DATA.musicUrl);
     audio.loop = true;
-    audio.volume = 0.6;
+    audio.volume = typeof DATA.musicVolume === 'number' ? Math.max(0, Math.min(1, DATA.musicVolume)) : 0.68;
     let playing = false;
     const syncBtn = () => {
       audioBtn.textContent = (playing ? '❚❚ ' : '♪ ') + (DATA.musicTitle || 'Lyria Music');

@@ -971,9 +971,22 @@ describe("Cloudflare Worker API, Server-Side PIN Gates, Per-Event PINs & Forgot-
       env
     );
     expect(srvCardRes.status).toBe(200);
-    const srvCard = (await srvCardRes.json()) as { name: string; remotes: Array<{ type: string; url: string }> };
+    const srvCard = (await srvCardRes.json()) as {
+      name: string;
+      version: string;
+      description: string;
+      remotes: Array<{ type: string; url: string }>;
+    };
     expect(srvCard.name).toBe("io.github.Kayforkind/invite-craft");
+    expect(srvCard.version).toBe("2.2.0");
+    expect(srvCard.description.length).toBeLessThanOrEqual(100);
     expect(srvCard.remotes[0]?.type).toBe("streamable-http");
+
+    const studioSsrRes = await worker.fetch(new Request("https://navigatorslab.com/invite/"), env);
+    expect(studioSsrRes.status).toBe(200);
+    const studioSsrHtml = await studioSsrRes.text();
+    expect(studioSsrHtml).toContain('name="twitter:card"');
+    expect(studioSsrHtml).toContain('name="twitter:title"');
 
     const islamGalRes = await worker.fetch(
       new Request("https://navigatorslab.com/invite/gallery?category=Islam"),
@@ -1037,10 +1050,17 @@ describe("Cloudflare Worker API, Server-Side PIN Gates, Per-Event PINs & Forgot-
     expect(optInspector.status).toBe(204);
     expect(optInspector.headers.get("Access-Control-Allow-Origin")).toBe("http://localhost:6274");
 
+    const headMeta = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/mcp", { method: "HEAD" }),
+      env
+    );
+    expect(headMeta.status).toBe(200);
+
     const getMeta = await worker.fetch(new Request("https://navigatorslab.com/invite/mcp"), env);
     expect(getMeta.status).toBe(200);
-    const metaJson = (await getMeta.json()) as { tools: string[] };
-    expect(metaJson.tools.length).toBe(6);
+    const metaJson = (await getMeta.json()) as { version: string; tools: string[] };
+    expect(metaJson.version).toBe("2.2.0");
+    expect(metaJson.tools.length).toBe(8);
 
     const mcpCall = async (payload: Record<string, unknown>, ip = "12.0.0.2") => {
       const res = await worker.fetch(
@@ -1073,12 +1093,32 @@ describe("Cloudflare Worker API, Server-Side PIN Gates, Per-Event PINs & Forgot-
     const listToolsBody = (await listToolsRes.json()) as {
       result: { tools: Array<{ name: string; annotations: { readOnlyHint: boolean; destructiveHint: boolean } }> };
     };
-    expect(listToolsBody.result.tools.length).toBe(6);
+    expect(listToolsBody.result.tools.length).toBe(8);
     for (const t of listToolsBody.result.tools) {
       expect(/^[a-zA-Z0-9_-]{1,64}$/.test(t.name)).toBe(true);
     }
     const rotateTool = listToolsBody.result.tools.find((t) => t.name === "rotate_invitation_pins");
     expect(rotateTool?.annotations.destructiveHint).toBe(true);
+    const modTool = listToolsBody.result.tools.find((t) => t.name === "moderate_guest_blessing");
+    expect(modTool?.annotations.destructiveHint).toBe(true);
+
+    const tplListRes = await mcpCall({ jsonrpc: "2.0", id: 21, method: "resources/templates/list" });
+    const tplListBody = (await tplListRes.json()) as {
+      result: { resourceTemplates: Array<{ uriTemplate: string }> };
+    };
+    expect(tplListBody.result.resourceTemplates[0]?.uriTemplate).toBe("invitecraft://templates/{template_id}");
+
+    const tplReadRes = await mcpCall({
+      jsonrpc: "2.0",
+      id: 22,
+      method: "resources/read",
+      params: { uri: "invitecraft://templates/ramadan-iftar-majlis" },
+    });
+    const tplReadBody = (await tplReadRes.json()) as {
+      result: { contents: Array<{ mimeType: string; text: string }> };
+    };
+    expect(tplReadBody.result.contents[0]?.mimeType).toBe("application/json");
+    expect(tplReadBody.result.contents[0]?.text).toContain("?template=ramadan-iftar-majlis");
 
     const readRes = await mcpCall({
       jsonrpc: "2.0",
@@ -1329,5 +1369,124 @@ describe("Cloudflare Worker API, Server-Side PIN Gates, Per-Event PINs & Forgot-
       env
     );
     expect(newPinTry.status).toBe(200);
+    const { unlockToken: newUnlockToken } = (await newPinTry.json()) as { unlockToken: string };
+
+    // 12. Tool: update_published_invitation (rejects wrong token, applies partial patch preserving PINs)
+    const badUpdateRes = await mcpCall({
+      jsonrpc: "2.0",
+      id: 14,
+      method: "tools/call",
+      params: {
+        name: "update_published_invitation",
+        arguments: {
+          slug: "rahman-ramadan-iftar",
+          manage_token: "wrong-token-99999",
+          venue_name: "Should Not Apply",
+        },
+      },
+    });
+    expect(((await badUpdateRes.json()) as { result: { isError?: boolean } }).result.isError).toBe(true);
+
+    const okUpdateRes = await mcpCall({
+      jsonrpc: "2.0",
+      id: 15,
+      method: "tools/call",
+      params: {
+        name: "update_published_invitation",
+        arguments: {
+          slug: "rahman-ramadan-iftar",
+          manage_token: manageToken,
+          headline: "The Rahman Family Grand Iftar 2027",
+          venue_name: "The Peninsula Grand Courtyard",
+        },
+      },
+    });
+    const okUpdateBody = (await okUpdateRes.json()) as {
+      result: { isError?: boolean; structuredContent: { changedFields: string[] } };
+    };
+    expect(okUpdateBody.result.isError).toBeUndefined();
+    expect(okUpdateBody.result.structuredContent.changedFields).toContain("venue_name");
+
+    const verifyUpdatedUnlock = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/api/invites/rahman-ramadan-iftar/unlock", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "12.0.0.4" },
+        body: JSON.stringify({ pin: "9955" }),
+      }),
+      env
+    );
+    const verifyUpdatedBody = (await verifyUpdatedUnlock.json()) as {
+      config: { venueName: string; headline: string };
+    };
+    expect(verifyUpdatedBody.config.venueName).toBe("The Peninsula Grand Courtyard");
+    expect(verifyUpdatedBody.config.headline).toBe("The Rahman Family Grand Iftar 2027");
+
+    // 13. Tool: moderate_guest_blessing (guest posts blessing -> host hides via MCP -> guest wall excludes -> host deletes)
+    const blessPost = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/api/invites/rahman-ramadan-iftar/blessings", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Unlock-Token": newUnlockToken,
+          "CF-Connecting-IP": "12.0.0.4",
+        },
+        body: JSON.stringify({
+          authorName: "Aunt Fatima",
+          message: "Ramadan Mubarak to the entire Rahman family!",
+        }),
+      }),
+      env
+    );
+    expect(blessPost.status).toBe(201);
+    const { blessing } = (await blessPost.json()) as { blessing: { id: string } };
+
+    const hideBlessRes = await mcpCall({
+      jsonrpc: "2.0",
+      id: 16,
+      method: "tools/call",
+      params: {
+        name: "moderate_guest_blessing",
+        arguments: {
+          slug: "rahman-ramadan-iftar",
+          manage_token: manageToken,
+          blessing_id: blessing.id,
+          action: "hide",
+        },
+      },
+    });
+    const hideBlessBody = (await hideBlessRes.json()) as {
+      result: { isError?: boolean; structuredContent: { status: string } };
+    };
+    expect(hideBlessBody.result.isError).toBeUndefined();
+    expect(hideBlessBody.result.structuredContent.status).toBe("hidden");
+
+    const guestBlessGet = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/api/invites/rahman-ramadan-iftar/blessings", {
+        headers: { "X-Unlock-Token": newUnlockToken },
+      }),
+      env
+    );
+    const guestBlessBody = (await guestBlessGet.json()) as { blessings: Array<{ id: string }> };
+    expect(guestBlessBody.blessings.some((b) => b.id === blessing.id)).toBe(false);
+
+    const delBlessRes = await mcpCall({
+      jsonrpc: "2.0",
+      id: 17,
+      method: "tools/call",
+      params: {
+        name: "moderate_guest_blessing",
+        arguments: {
+          slug: "rahman-ramadan-iftar",
+          manage_token: manageToken,
+          blessing_id: blessing.id,
+          action: "delete",
+        },
+      },
+    });
+    const delBlessBody = (await delBlessRes.json()) as {
+      result: { isError?: boolean; structuredContent: { deleted: boolean } };
+    };
+    expect(delBlessBody.result.isError).toBeUndefined();
+    expect(delBlessBody.result.structuredContent.deleted).toBe(true);
   });
 });

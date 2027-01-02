@@ -24,7 +24,7 @@ import { SHOWCASE_EXAMPLES } from "./showcaseCatalog";
 import { clonePreset, THEMES } from "./themes";
 import { encodeConfigToHash } from "./urlCodec";
 
-export const AGENT_API_VERSION = "2.1.0";
+export const AGENT_API_VERSION = "2.2.0";
 
 export interface AgentTemplateSummary {
   id: string;
@@ -40,6 +40,8 @@ export interface AgentTemplateSummary {
   musicPreset: string;
   bilingualPresetId: string;
   previewImage: string;
+  studioDeepLinkPath: string;
+  galleryDeepLinkPath: string;
 }
 
 export interface AgentCatalogResponse {
@@ -108,6 +110,8 @@ function getAllTemplateSummaries(): AgentTemplateSummary[] {
       musicPreset: cfg.musicPreset,
       bilingualPresetId: cfg.bilingual?.presetId ?? "none",
       previewImage: ex.previewImage,
+      studioDeepLinkPath: `/?template=${ex.id}`,
+      galleryDeepLinkPath: `/gallery?template=${ex.id}`,
     };
   });
   return cachedTemplateSummaries;
@@ -472,5 +476,220 @@ export function buildInviteDraftFromBrief(
     config: schemaCheck.data,
     previewUrl,
     hashBytes: encoded.byteLength,
+  };
+}
+
+export const agentInvitePatchSchema = z.object({
+  headline: z.string().trim().min(2).max(80).optional(),
+  occasion: z.string().trim().min(2).max(40).optional(),
+  event_date_iso: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/, "Use YYYY-MM-DD or YYYY-MM-DDTHH:MM")
+    .optional(),
+  venue_name: z.string().trim().min(2).max(100).optional(),
+  venue_address: z.string().trim().max(220).optional(),
+  maps_url: z.string().trim().max(600).optional(),
+  invitation_line: z.string().trim().max(220).optional(),
+  monogram: z.string().trim().max(10).optional(),
+  ceremony_note: z.string().trim().max(120).optional(),
+  theme_id: z.enum(THEME_IDS).optional(),
+  cover_style: z.enum(COVER_TRANSITION_IDS).optional(),
+  card_format: z.enum(CARD_FORMAT_IDS).optional(),
+  ritual_type: z.enum(RITUAL_TYPE_IDS).optional(),
+  motion_style: z.enum(MOTION_STYLE_IDS).optional(),
+  music_preset: z.enum(MUSIC_PRESETS).optional(),
+  bilingual_preset_id: z.string().trim().max(40).optional(),
+  layout_target: z.enum(LAYOUT_TARGETS).optional(),
+  auto_archive_days: z.union([z.literal(0), z.literal(30), z.literal(90)]).optional(),
+  events: z.array(agentEventDraftSchema).max(6).optional(),
+});
+
+export type ApplyPatchResult =
+  | {
+      ok: true;
+      config: InviteConfig;
+      changedFields: string[];
+    }
+  | {
+      ok: false;
+      error: string;
+      reasons?: string[];
+    };
+
+export function applyBriefPatchToConfig(
+  existing: InviteConfig,
+  rawPatch: unknown
+): ApplyPatchResult {
+  const parsedPatch = agentInvitePatchSchema.safeParse(rawPatch);
+  if (!parsedPatch.success) {
+    return {
+      ok: false,
+      error: "Invalid invitation update parameters.",
+      reasons: parsedPatch.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`),
+    };
+  }
+
+  const patch = parsedPatch.data;
+  const changedFields: string[] = [];
+  const next: InviteConfig = {
+    ...existing,
+    events: existing.events.map((ev) => ({ ...ev })),
+    storyPhotos: existing.storyPhotos.map((p) => ({ ...p })),
+    accessControl: { ...existing.accessControl },
+    bilingual: { ...existing.bilingual },
+  };
+
+  if (patch.headline !== undefined) {
+    next.headline = patch.headline;
+    changedFields.push("headline");
+  }
+  if (patch.occasion !== undefined) {
+    next.occasion = patch.occasion;
+    changedFields.push("occasion");
+  }
+  if (patch.event_date_iso !== undefined) {
+    next.eventDateIso = patch.event_date_iso.includes("T")
+      ? patch.event_date_iso
+      : `${patch.event_date_iso}T18:00`;
+    changedFields.push("event_date_iso");
+  }
+  if (patch.venue_name !== undefined) {
+    next.venueName = patch.venue_name;
+    changedFields.push("venue_name");
+  }
+  if (patch.venue_address !== undefined) {
+    next.venueAddress = patch.venue_address;
+    changedFields.push("venue_address");
+  }
+  if (patch.maps_url !== undefined) {
+    next.mapsUrl = patch.maps_url;
+    changedFields.push("maps_url");
+  }
+  if (patch.invitation_line !== undefined) {
+    next.invitationLine = patch.invitation_line;
+    changedFields.push("invitation_line");
+  }
+  if (patch.monogram !== undefined) {
+    next.monogram = patch.monogram;
+    changedFields.push("monogram");
+  }
+  if (patch.ceremony_note !== undefined) {
+    next.ceremonyNote = patch.ceremony_note;
+    changedFields.push("ceremony_note");
+  }
+  if (patch.theme_id !== undefined) {
+    next.themeId = patch.theme_id;
+    changedFields.push("theme_id");
+  }
+  if (patch.cover_style !== undefined) {
+    next.coverStyle = patch.cover_style;
+    changedFields.push("cover_style");
+  }
+  if (patch.card_format !== undefined) {
+    next.cardFormat = patch.card_format;
+    changedFields.push("card_format");
+  }
+  if (patch.ritual_type !== undefined) {
+    next.ritualType = patch.ritual_type;
+    changedFields.push("ritual_type");
+  }
+  if (patch.motion_style !== undefined) {
+    next.motionStyle = patch.motion_style;
+    changedFields.push("motion_style");
+  }
+  if (patch.music_preset !== undefined) {
+    next.musicPreset = patch.music_preset;
+    changedFields.push("music_preset");
+  }
+  if (patch.layout_target !== undefined) {
+    next.layoutTarget = patch.layout_target;
+    changedFields.push("layout_target");
+  }
+  if (patch.auto_archive_days !== undefined) {
+    next.autoArchiveDays = patch.auto_archive_days;
+    changedFields.push("auto_archive_days");
+  }
+
+  if (patch.bilingual_preset_id !== undefined) {
+    changedFields.push("bilingual_preset_id");
+    if (patch.bilingual_preset_id === "none") {
+      next.bilingual = {
+        enabled: false,
+        presetId: "none",
+        dir: "ltr",
+        secondaryHeader: "",
+        secondarySubtitle: "",
+      };
+    } else {
+      const preset = findBilingualPreset(patch.bilingual_preset_id);
+      if (preset && preset.id !== "none") {
+        next.bilingual = {
+          enabled: true,
+          presetId: preset.id,
+          dir: preset.dir,
+          secondaryHeader: preset.header,
+          secondarySubtitle: preset.subtitle,
+        };
+      }
+    }
+  }
+
+  if (patch.events !== undefined) {
+    changedFields.push("events");
+    const fallbackEvent = existing.events[0];
+    next.events = patch.events.map((ev, idx) => {
+      const prevEv = existing.events[idx] ?? fallbackEvent;
+      const cleanPin = (ev.pin ?? "").trim();
+      return {
+        id: prevEv?.id ?? `event-${idx + 1}`,
+        title: ev.title,
+        dateLabel: ev.date_label,
+        timeLabel: ev.time_label ?? prevEv?.timeLabel ?? "",
+        venue: ev.venue ?? next.venueName,
+        mapsUrl: ev.maps_url ?? next.mapsUrl,
+        imageUrl: prevEv?.imageUrl ?? existing.heroPhotoUrl,
+        dressCode: ev.dress_code ?? prevEv?.dressCode ?? "Festive Formal",
+        dressColor: prevEv?.dressColor ?? "#D4AF37",
+        cardBg: prevEv?.cardBg ?? "#FAF6EE",
+        cardInk: prevEv?.cardInk ?? "#1E293B",
+        icon: prevEv?.icon ?? "sparkles",
+        pinEnabled: cleanPin.length >= 4 ? true : Boolean(prevEv?.pinEnabled && ev.pin === undefined),
+        pin: cleanPin,
+        pinHash: "",
+        pinHint: ev.pin_hint ?? prevEv?.pinHint ?? (cleanPin ? "Ask the host for this event's PIN" : ""),
+      };
+    });
+  }
+
+  if (changedFields.length === 0) {
+    return {
+      ok: false,
+      error: "Provide at least one field to update (e.g. headline, event_date_iso, venue_name, venue_address, maps_url, music_preset, or events).",
+    };
+  }
+
+  const schemaCheck = inviteConfigSchema.safeParse(next);
+  if (!schemaCheck.success) {
+    return {
+      ok: false,
+      error: "Updated invitation failed schema validation.",
+      reasons: schemaCheck.error.issues.map((i) => `${i.path.join(".") || "config"}: ${i.message}`),
+    };
+  }
+
+  const safetyAudit = auditInviteContent(schemaCheck.data, schemaCheck.data.headline);
+  if (!safetyAudit.ok) {
+    return {
+      ok: false,
+      error: "Update blocked by InviteCraft Anti-Phishing & Safety Filter.",
+      reasons: safetyAudit.reasons,
+    };
+  }
+
+  return {
+    ok: true,
+    config: schemaCheck.data,
+    changedFields,
   };
 }

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
+  Bot,
   Camera,
   Check,
   Code2,
@@ -9,6 +10,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  FileJson,
   FolderOpen,
   Github,
   Globe,
@@ -90,6 +92,7 @@ import { clonePreset, THEME_LIST, THEMES } from "../../shared/themes";
 import { encodeConfigToHash } from "../../shared/urlCodec";
 import { ForgotPinModal, saveToHostVault } from "../components/ForgotPinModal";
 import {
+  AgentMcpQuickModal,
   LoadPublishedInviteModal,
   PersonalizedGuestLinksModal,
 } from "../components/HostToolsModals";
@@ -253,8 +256,23 @@ const StockArtPicker: React.FC<{
   );
 };
 
+function findTemplateFromQueryParam(): ShowcaseExample | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = (new URLSearchParams(window.location.search).get("template") ?? "").trim().toLowerCase();
+    if (!raw) return null;
+    return SHOWCASE_EXAMPLES.find((ex) => ex.id.toLowerCase() === raw) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export const StudioApp: React.FC = () => {
+  const initialUrlTemplate = useMemo(() => findTemplateFromQueryParam(), []);
   const [config, setConfig] = useState<InviteConfig>(() => {
+    if (initialUrlTemplate) {
+      return initialUrlTemplate.buildConfig();
+    }
     try {
       const saved = localStorage.getItem(STORAGE_DRAFT_KEY);
       if (saved) {
@@ -323,7 +341,10 @@ export const StudioApp: React.FC = () => {
   const [storyCardBusy, setStoryCardBusy] = useState(false);
   const [loadInviteModalOpen, setLoadInviteModalOpen] = useState(false);
   const [guestLinksModalOpen, setGuestLinksModalOpen] = useState(false);
+  const [agentMcpModalOpen, setAgentMcpModalOpen] = useState(false);
   const [hostDashTab, setHostDashTab] = useState<"rsvps" | "blessings">("rsvps");
+  const [rsvpSearch, setRsvpSearch] = useState("");
+  const [rsvpFilter, setRsvpFilter] = useState<"all" | "accept" | "decline" | "shuttle">("all");
   const [rsvpAnalytics, setRsvpAnalytics] = useState<RsvpAnalytics | null>(null);
   const [hostBlessings, setHostBlessings] = useState<BlessingRecord[]>([]);
 
@@ -392,6 +413,48 @@ export const StudioApp: React.FC = () => {
       setToast((prev) => (prev === msg ? null : prev));
     }, 3600);
   };
+
+  useEffect(() => {
+    if (!initialUrlTemplate) return;
+    showToast(`Loaded "${initialUrlTemplate.title}" — customize any page!`);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("template");
+      window.history.replaceState({}, "", url.toString());
+    } catch {
+      // ignore
+    }
+  }, [initialUrlTemplate]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (agentMcpModalOpen) setAgentMcpModalOpen(false);
+      else if (examplesModalOpen) setExamplesModalOpen(false);
+      else if (publishModalOpen) setPublishModalOpen(false);
+      else if (qrModalOpen) setQrModalOpen(false);
+      else if (rsvpModalOpen) setRsvpModalOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [agentMcpModalOpen, examplesModalOpen, publishModalOpen, qrModalOpen, rsvpModalOpen]);
+
+  const filteredRsvps = useMemo(() => {
+    const q = rsvpSearch.trim().toLowerCase();
+    return rsvps.filter((r) => {
+      if (rsvpFilter === "accept" && r.status !== "accept") return false;
+      if (rsvpFilter === "decline" && r.status !== "decline") return false;
+      if (rsvpFilter === "shuttle" && !r.shuttleNeeded) return false;
+      if (!q) return true;
+      return (
+        r.guestName.toLowerCase().includes(q) ||
+        (r.dietary || "").toLowerCase().includes(q) ||
+        (r.allergies || "").toLowerCase().includes(q) ||
+        r.note.toLowerCase().includes(q) ||
+        r.attendingEvents.some((ev) => ev.toLowerCase().includes(q))
+      );
+    });
+  }, [rsvps, rsvpSearch, rsvpFilter]);
 
   // Real-time anti-phishing & map-allowlist safety check
   const safetyAudit = useMemo(
@@ -687,6 +750,52 @@ export const StudioApp: React.FC = () => {
       trackNlEvent("share", { section: "invite-studio", target: "export_html" });
       showToast(`Exported standalone ${slug}-invite.html`);
     });
+  };
+
+  const handleExportJsonBackup = () => {
+    const slug = sanitizeSlug(config.headline) || "invitation";
+    const payload = {
+      service: "invite-craft",
+      version: "2.2.0",
+      exportedAt: new Date().toISOString(),
+      config,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${slug}-invitecraft.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast(`Downloaded JSON project backup (${slug}-invitecraft.json)`);
+  };
+
+  const handleImportJsonBackup = async (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 500_000) {
+      showToast("JSON backup must be under 500 KB.");
+      return;
+    }
+    try {
+      const text = await file.text();
+      const raw: unknown = JSON.parse(text);
+      const candidate =
+        raw && typeof raw === "object" && "config" in raw
+          ? (raw as { config: unknown }).config
+          : raw;
+      const parsed = inviteConfigSchema.safeParse(candidate);
+      if (!parsed.success) {
+        showToast("Invalid InviteCraft JSON project file.");
+        return;
+      }
+      setConfig(parsed.data);
+      setCoverResetKey((k) => k + 1);
+      showToast(`Imported "${parsed.data.headline}" from JSON backup!`);
+    } catch {
+      showToast("Could not parse JSON backup file.");
+    }
   };
 
   const handleUploadCustomAudio = async (file: File | undefined) => {
@@ -1059,6 +1168,16 @@ export const StudioApp: React.FC = () => {
             <Github size={13} />
             <span>Open Source ★</span>
           </a>
+          <button
+            type="button"
+            className="st-gh-badge"
+            style={{ cursor: "pointer" }}
+            onClick={() => setAgentMcpModalOpen(true)}
+            title="Connect Claude, Antigravity, Cursor or Windsurf via Remote MCP"
+          >
+            <Bot size={13} />
+            <span>AI / MCP</span>
+          </button>
         </div>
 
         {/* Mode Switcher: Quick Auto vs Full Custom Multi-Page */}
@@ -2799,6 +2918,23 @@ export const StudioApp: React.FC = () => {
               <Code2 size={14} />
               Export HTML
             </button>
+            <button type="button" className="st-share-btn" onClick={handleExportJsonBackup} title="Download reusable JSON config backup">
+              <FileJson size={14} />
+              Export JSON
+            </button>
+            <label className="st-share-btn" style={{ cursor: "pointer" }} title="Load a saved InviteCraft JSON backup">
+              <Upload size={14} />
+              Import JSON
+              <input
+                type="file"
+                accept="application/json,.json"
+                style={{ display: "none" }}
+                onChange={(e) => {
+                  void handleImportJsonBackup(e.target.files?.[0]);
+                  e.target.value = "";
+                }}
+              />
+            </label>
           </div>
         </section>
       </div>
@@ -3155,6 +3291,14 @@ export const StudioApp: React.FC = () => {
         }}
       />
 
+      {/* AI Agents & Remote MCP Quick-Connect Modal */}
+      <AgentMcpQuickModal
+        open={agentMcpModalOpen}
+        config={config}
+        onClose={() => setAgentMcpModalOpen(false)}
+        onToast={showToast}
+      />
+
       {/* Personalized Guest Magic Links & Bulk CSV Generator Modal */}
       <PersonalizedGuestLinksModal
         open={guestLinksModalOpen}
@@ -3254,22 +3398,50 @@ export const StudioApp: React.FC = () => {
                         </div>
                       )}
 
-                    <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", margin: "10px 0" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap", margin: "10px 0" }}>
                       {rsvps.length > 0 && (
-                        <>
+                        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center", flex: "1 1 260px" }}>
+                          <input
+                            type="search"
+                            className="st-input"
+                            style={{ maxWidth: "220px", padding: "6px 10px", fontSize: "0.78rem" }}
+                            value={rsvpSearch}
+                            onChange={(e) => setRsvpSearch(e.target.value)}
+                            placeholder="Filter guest, dietary, note..."
+                            aria-label="Search guest RSVPs"
+                          />
+                          {(["all", "accept", "decline", "shuttle"] as const).map((f) => (
+                            <button
+                              key={f}
+                              type="button"
+                              className={`st-subtab ${rsvpFilter === f ? "is-active" : ""}`}
+                              style={{ padding: "4px 9px", fontSize: "0.72rem" }}
+                              onClick={() => setRsvpFilter(f)}
+                            >
+                              {f === "all" ? "All" : f === "accept" ? "Accepts" : f === "decline" ? "Declines" : "Shuttle"}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {rsvps.length > 0 && (
+                        <div style={{ display: "flex", gap: "8px" }}>
                           <button type="button" className="st-small-btn" onClick={handlePrintSeatingSummary}>
                             <Printer size={13} /> Print Seating Summary
                           </button>
                           <button type="button" className="st-small-btn" onClick={handleExportRsvpCsv}>
                             <Download size={13} /> Export Full CSV
                           </button>
-                        </>
+                        </div>
                       )}
                     </div>
 
                     {rsvps.length === 0 ? (
                       <p style={{ fontSize: "0.82rem", color: "var(--nl-muted)", marginTop: "14px" }}>
                         No guest responses yet. Share your link to start collecting RSVPs!
+                      </p>
+                    ) : filteredRsvps.length === 0 ? (
+                      <p style={{ fontSize: "0.82rem", color: "var(--nl-muted)", marginTop: "14px" }}>
+                        No RSVPs match your current filter.
                       </p>
                     ) : (
                       <div style={{ overflowX: "auto" }}>
@@ -3284,7 +3456,7 @@ export const StudioApp: React.FC = () => {
                             </tr>
                           </thead>
                           <tbody>
-                            {rsvps.map((r) => (
+                            {filteredRsvps.map((r) => (
                               <tr key={r.id}>
                                 <td>
                                   <strong>{r.guestName}</strong>

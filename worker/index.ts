@@ -1,5 +1,9 @@
 import type { D1Database, ExecutionContext, Fetcher, R2Bucket } from "@cloudflare/workers-types";
-import { buildAgentCatalogPayload } from "../shared/agentCatalog";
+import {
+  AGENT_API_VERSION,
+  applyBriefPatchToConfig,
+  buildAgentCatalogPayload,
+} from "../shared/agentCatalog";
 import {
   abuseReportSchema,
   blessingSubmissionSchema,
@@ -2096,8 +2100,8 @@ function buildMcpServerCardJson(baseUrl: string): Record<string, unknown> {
     name: "io.github.Kayforkind/invite-craft",
     title: "InviteCraft Studio MCP Server",
     description:
-      "Create, preview, publish, personalize, and track culturally-authentic interactive digital invitations across 40 multi-faith & global templates, 17 hands-on rituals, 12 cover transitions, 10 Google Lyria soundtracks, and PIN-protected RSVPs.",
-    version: "2.1.0",
+      "Create, preview, publish & manage multi-faith interactive digital invitations (40 themes).",
+    version: AGENT_API_VERSION,
     websiteUrl: `${clean}/`,
     repository: {
       url: "https://github.com/Kayforkind/invite-craft",
@@ -2222,8 +2226,12 @@ async function serveAssetWithOptionalSsr(
       `<meta property="og:description" content="40 multi-faith & global templates, 17 hands-on rituals (Ramadan sunset lanterns, Hanukkah Menorah, Jaipur Diyas, Kyoto Shoji, 2030 Hologram), Google Lyria music & PIN-protected RSVPs." />`,
       `<meta property="og:image" content="${escapeHtml(studioOgImg)}" />`,
       `<meta property="og:image:type" content="image/webp" />`,
-      `<meta property="twitter:card" content="summary_large_image" />`,
-      `<meta property="twitter:image" content="${escapeHtml(studioOgImg)}" />`,
+      `<meta property="og:image:width" content="840" />`,
+      `<meta property="og:image:height" content="630" />`,
+      `<meta name="twitter:card" content="summary_large_image" />`,
+      `<meta name="twitter:title" content="InviteCraft Studio — 40 Interactive Cultural Digital Invitations" />`,
+      `<meta name="twitter:description" content="40 multi-faith &amp; global templates, 17 hands-on rituals, Google Lyria music, PBKDF2 PIN privacy, live RSVPs &amp; 8-tool Remote MCP Server." />`,
+      `<meta name="twitter:image" content="${escapeHtml(studioOgImg)}" />`,
       `<script type="application/ld+json">${studioLdJson}</script>`,
     ].join("\n    ");
     html = html.replace(/<title>[\s\S]*?<\/title>/, studioTags);
@@ -2499,6 +2507,112 @@ function buildMcpDeps(
         pinVersion: Number(data.pinVersion ?? 2),
         invitePinEnabled: Boolean(data.invitePinEnabled),
         updatedEventsCount: Number(data.updatedEventsCount ?? 0),
+      };
+    },
+    updatePublishedInvite: async ({ slug, manageToken, patch, ip }) => {
+      const allowed = await checkRateLimit(env.INVITES_DB, `mcp_edit:${slug}`, ip, 20, PIN_RATE_WINDOW_SEC);
+      if (!allowed) {
+        return { ok: false, error: "Too many host update attempts. Please wait 15 minutes and retry." };
+      }
+
+      const loadReq = new Request(new URL(`/api/invites/${slug}/host-edit`, request.url).toString(), {
+        method: "GET",
+        headers: { "X-Manage-Token": manageToken, "CF-Connecting-IP": ip },
+      });
+      const loadResp = await handleApi(loadReq, env, `/api/invites/${slug}/host-edit`, mountPrefix);
+      const loadData = (await loadResp.json()) as { ok?: boolean; config?: unknown; error?: string };
+      if (!loadResp.ok || !loadData.ok || !loadData.config) {
+        return { ok: false, error: loadData.error || "Unable to load invitation for editing." };
+      }
+
+      const existingParsed = inviteConfigSchema.safeParse(loadData.config);
+      if (!existingParsed.success) {
+        return { ok: false, error: "Existing invitation configuration could not be parsed." };
+      }
+
+      const patched = applyBriefPatchToConfig(existingParsed.data, patch);
+      if (!patched.ok) {
+        return { ok: false, error: patched.error, reasons: patched.reasons };
+      }
+
+      const putReq = new Request(new URL(`/api/invites/${slug}`, request.url).toString(), {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Manage-Token": manageToken,
+          "CF-Connecting-IP": ip,
+        },
+        body: JSON.stringify({ config: patched.config }),
+      });
+      const putResp = await handleApi(putReq, env, `/api/invites/${slug}`, mountPrefix);
+      const putData = (await putResp.json()) as {
+        slug?: string;
+        shareUrl?: string;
+        invitePinEnabled?: boolean;
+        expiresAt?: string;
+        updatedAt?: string;
+        error?: string;
+        reasons?: string[];
+      };
+      if (!putResp.ok || !putData.slug) {
+        return {
+          ok: false,
+          error: putData.error || "Failed to save updated invitation.",
+          reasons: putData.reasons,
+        };
+      }
+      return {
+        ok: true,
+        slug: putData.slug,
+        shareUrl: putData.shareUrl ?? `${getBaseShareOrigin(request, env)}/${putData.slug}`,
+        changedFields: patched.changedFields,
+        invitePinEnabled: Boolean(putData.invitePinEnabled),
+        expiresAt: putData.expiresAt ?? "",
+        updatedAt: putData.updatedAt ?? new Date().toISOString(),
+      };
+    },
+    moderateBlessing: async ({ slug, manageToken, blessingId, action, ip }) => {
+      const allowed = await checkRateLimit(env.INVITES_DB, `mcp_mod:${slug}`, ip, 30, PIN_RATE_WINDOW_SEC);
+      if (!allowed) {
+        return { ok: false, error: "Too many moderation requests. Please wait 15 minutes and retry." };
+      }
+      const patchReq = new Request(
+        new URL(`/api/invites/${slug}/blessings/${encodeURIComponent(blessingId)}`, request.url).toString(),
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Manage-Token": manageToken,
+            "CF-Connecting-IP": ip,
+          },
+          body: JSON.stringify(
+            action === "delete"
+              ? { delete: true }
+              : { status: action === "hide" ? "hidden" : "visible" }
+          ),
+        }
+      );
+      const resp = await handleApi(
+        patchReq,
+        env,
+        `/api/invites/${slug}/blessings/${encodeURIComponent(blessingId)}`,
+        mountPrefix
+      );
+      const data = (await resp.json()) as {
+        ok?: boolean;
+        id?: string;
+        status?: string;
+        deleted?: boolean;
+        error?: string;
+      };
+      if (!resp.ok || !data.ok) {
+        return { ok: false, error: data.error || "Could not moderate blessing." };
+      }
+      return {
+        ok: true,
+        id: data.id ?? blessingId,
+        status: data.status,
+        deleted: data.deleted,
       };
     },
   };

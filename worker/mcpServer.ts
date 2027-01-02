@@ -2,10 +2,12 @@ import { z } from "zod";
 import {
   AGENT_API_VERSION,
   agentInviteBriefSchema,
+  agentInvitePatchSchema,
   buildAgentCatalogPayload,
   buildInviteDraftFromBrief,
   getAgentTemplateSummaries,
 } from "../shared/agentCatalog";
+import { SHOWCASE_EXAMPLES } from "../shared/showcaseCatalog";
 import { BILINGUAL_PRESETS } from "../shared/bilingualPresets";
 import { buildIcsContent } from "../shared/calendar";
 import {
@@ -98,6 +100,33 @@ export interface McpRuntimeDeps {
     | { ok: true; slug: string; pinVersion: number; invitePinEnabled: boolean; updatedEventsCount: number }
     | { ok: false; error: string }
   >;
+  updatePublishedInvite: (params: {
+    slug: string;
+    manageToken: string;
+    patch: Record<string, unknown>;
+    ip: string;
+  }) => Promise<
+    | {
+        ok: true;
+        slug: string;
+        shareUrl: string;
+        changedFields: string[];
+        invitePinEnabled: boolean;
+        expiresAt: string;
+        updatedAt: string;
+      }
+    | { ok: false; error: string; reasons?: string[] }
+  >;
+  moderateBlessing: (params: {
+    slug: string;
+    manageToken: string;
+    blessingId: string;
+    action: "show" | "hide" | "delete";
+    ip: string;
+  }) => Promise<
+    | { ok: true; id: string; status?: string; deleted?: boolean }
+    | { ok: false; error: string }
+  >;
 }
 
 interface JsonRpcRequest {
@@ -144,7 +173,7 @@ function mcpCorsHeaders(origin: string | null): Record<string, string> {
   const base: Record<string, string> = {
     "X-Content-Type-Options": "nosniff",
     "Cache-Control": "no-store",
-    "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, HEAD, POST, DELETE, OPTIONS",
     "Access-Control-Allow-Headers":
       "Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version, X-Creator-Email, X-Creator-Name, X-Manage-Token",
     "Access-Control-Expose-Headers": "Mcp-Session-Id, MCP-Protocol-Version",
@@ -532,6 +561,92 @@ const MCP_TOOLS = [
       openWorldHint: false,
     },
   },
+  {
+    name: "update_published_invitation",
+    description:
+      "Update fields on an existing live published invitation (e.g. headline, event_date_iso, venue_name, venue_address, maps_url, invitation_line, theme_id, cover_style, ritual_type, music_preset, bilingual_preset_id, auto_archive_days, or events) while preserving existing uploaded photos, PIN hashes, and unmodified fields. Requires slug and host manage_token (or X-Manage-Token header).",
+    inputSchema: {
+      type: "object",
+      required: ["slug", "manage_token"],
+      properties: {
+        slug: { type: "string", minLength: 3, maxLength: 48, description: "Published invitation slug." },
+        manage_token: { type: "string", minLength: 8, maxLength: 120, description: "Private host manageToken returned by publish_invitation." },
+        headline: { type: "string", minLength: 2, maxLength: 80, description: "Updated cover headline." },
+        occasion: { type: "string", maxLength: 40, description: "Updated occasion label." },
+        event_date_iso: { type: "string", maxLength: 24, description: "Updated YYYY-MM-DD or YYYY-MM-DDTHH:MM start date." },
+        venue_name: { type: "string", maxLength: 100, description: "Updated venue name." },
+        venue_address: { type: "string", maxLength: 220, description: "Updated venue street address." },
+        maps_url: { type: "string", maxLength: 600, description: "Verified Google/Apple/OSM/Waze map URL." },
+        invitation_line: { type: "string", maxLength: 220, description: "Updated invitation copy." },
+        theme_id: { type: "string", enum: [...THEME_IDS] },
+        cover_style: { type: "string", enum: [...COVER_TRANSITION_IDS] },
+        card_format: { type: "string", enum: [...CARD_FORMAT_IDS] },
+        ritual_type: { type: "string", enum: [...RITUAL_TYPE_IDS] },
+        motion_style: { type: "string", enum: [...MOTION_STYLE_IDS] },
+        music_preset: { type: "string", enum: [...MUSIC_PRESETS] },
+        bilingual_preset_id: { type: "string", enum: BILINGUAL_PRESETS.map((b) => b.id) },
+        layout_target: { type: "string", enum: [...LAYOUT_TARGETS] },
+        auto_archive_days: { type: "integer", enum: [0, 30, 90] },
+        events: {
+          type: "array",
+          maxItems: 6,
+          items: {
+            type: "object",
+            required: ["title", "date_label"],
+            properties: {
+              title: { type: "string", maxLength: 60 },
+              date_label: { type: "string", maxLength: 60 },
+              time_label: { type: "string", maxLength: 40 },
+              venue: { type: "string", maxLength: 100 },
+              maps_url: { type: "string", maxLength: 500 },
+              dress_code: { type: "string", maxLength: 70 },
+              pin: { type: "string", maxLength: 12 },
+              pin_hint: { type: "string", maxLength: 80 },
+            },
+          },
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
+  },
+  {
+    name: "moderate_guest_blessing",
+    description:
+      "Show, hide, or permanently delete a guest-submitted message on the invitation's Blessings Wall. Requires slug, host manage_token (or X-Manage-Token header), blessing_id (from get_rsvp_summary), and action ('show', 'hide', or 'delete'). Marked destructive because deleting removes the message permanently.",
+    inputSchema: {
+      type: "object",
+      required: ["slug", "manage_token", "blessing_id", "action"],
+      properties: {
+        slug: { type: "string", minLength: 3, maxLength: 48, description: "Published invitation slug." },
+        manage_token: { type: "string", minLength: 8, maxLength: 120, description: "Host management token." },
+        blessing_id: { type: "string", minLength: 6, maxLength: 64, description: "Blessing record ID from get_rsvp_summary." },
+        action: { type: "string", enum: ["show", "hide", "delete"], description: "Moderation action: 'show', 'hide', or 'delete'." },
+      },
+      additionalProperties: false,
+    },
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+  },
+] as const;
+
+const MCP_RESOURCE_TEMPLATES = [
+  {
+    uriTemplate: "invitecraft://templates/{template_id}",
+    name: "InviteCraft Cultural Template Profile",
+    description:
+      "Full cultural configuration, ritual, cover transition, Lyria soundtrack, and direct Studio ?template= launch link for any of the 40 templates.",
+    mimeType: "application/json",
+  },
 ] as const;
 
 const MCP_RESOURCES = [
@@ -618,6 +733,18 @@ const rotatePinsArgsSchema = z.object({
     )
     .max(8)
     .optional(),
+});
+
+const updateInviteArgsSchema = agentInvitePatchSchema.extend({
+  slug: z.string().trim().regex(/^[a-z0-9-]{3,48}$/),
+  manage_token: z.string().trim().min(8).max(120),
+});
+
+const moderateBlessingArgsSchema = z.object({
+  slug: z.string().trim().regex(/^[a-z0-9-]{3,48}$/),
+  manage_token: z.string().trim().min(8).max(120),
+  blessing_id: z.string().trim().regex(/^[a-zA-Z0-9-]{6,64}$/),
+  action: z.enum(["show", "hide", "delete"]),
 });
 
 async function executeTool(
@@ -957,6 +1084,68 @@ async function executeTool(
     );
   }
 
+  if (toolName === "update_published_invitation") {
+    const merged = {
+      ...rawArgs,
+      manage_token:
+        typeof rawArgs.manage_token === "string" && rawArgs.manage_token.trim()
+          ? rawArgs.manage_token
+          : (request.headers.get("X-Manage-Token") ?? ""),
+    };
+    const parsed = updateInviteArgsSchema.safeParse(merged);
+    if (!parsed.success) {
+      return toolErr(
+        `Invalid invitation update request: ${parsed.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ")}`
+      );
+    }
+    const { slug, manage_token, ...patch } = parsed.data;
+    const res = await deps.updatePublishedInvite({
+      slug,
+      manageToken: manage_token,
+      patch,
+      ip,
+    });
+    if (!res.ok) {
+      return toolErr(`${res.error}${res.reasons?.length ? ` Details: ${res.reasons.join("; ")}` : ""}`);
+    }
+    return toolOk(
+      `Updated live invitation '${res.slug}' (${res.shareUrl}). Modified fields: ${res.changedFields.join(", ")}.`,
+      res
+    );
+  }
+
+  if (toolName === "moderate_guest_blessing") {
+    const merged = {
+      ...rawArgs,
+      manage_token:
+        typeof rawArgs.manage_token === "string" && rawArgs.manage_token.trim()
+          ? rawArgs.manage_token
+          : (request.headers.get("X-Manage-Token") ?? ""),
+    };
+    const parsed = moderateBlessingArgsSchema.safeParse(merged);
+    if (!parsed.success) {
+      return toolErr(
+        `Invalid moderation request: ${parsed.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ")}`
+      );
+    }
+    const res = await deps.moderateBlessing({
+      slug: parsed.data.slug,
+      manageToken: parsed.data.manage_token,
+      blessingId: parsed.data.blessing_id,
+      action: parsed.data.action,
+      ip,
+    });
+    if (!res.ok) {
+      return toolErr(res.error);
+    }
+    return toolOk(
+      parsed.data.action === "delete"
+        ? `Permanently deleted blessing '${res.id}' from '${parsed.data.slug}'.`
+        : `Updated blessing '${res.id}' on '${parsed.data.slug}' to status '${res.status ?? parsed.data.action}'.`,
+      res
+    );
+  }
+
   return toolErr(`Unknown tool '${toolName}'. Call tools/list to inspect supported InviteCraft tools.`);
 }
 
@@ -987,6 +1176,16 @@ export async function handleMcpRequest(
     return new Response(null, { status: 204, headers: mcpCorsHeaders(origin) });
   }
 
+  if (method === "HEAD") {
+    return new Response(null, {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        ...mcpCorsHeaders(origin),
+      },
+    });
+  }
+
   if (method === "GET") {
     const cleanBase = baseUrl.replace(/\/+$/, "");
     return new Response(
@@ -999,6 +1198,7 @@ export async function handleMcpRequest(
         llmsTxt: `${cleanBase}/llms.txt`,
         catalog: `${cleanBase}/api/catalog`,
         openapi: `${cleanBase}/api/openapi.json`,
+        serverCard: `${cleanBase}/server.json`,
         tools: MCP_TOOLS.map((t) => t.name),
       }),
       {
@@ -1016,7 +1216,7 @@ export async function handleMcpRequest(
       status: 405,
       headers: {
         "Content-Type": "application/json; charset=utf-8",
-        Allow: "GET, POST, DELETE, OPTIONS",
+        Allow: "GET, HEAD, POST, DELETE, OPTIONS",
         ...mcpCorsHeaders(origin),
       },
     });
@@ -1120,8 +1320,62 @@ export async function handleMcpRequest(
     return jsonRpcOk(id, { resources: MCP_RESOURCES }, origin, activeVersion);
   }
 
+  if (parsed.method === "resources/templates/list") {
+    return jsonRpcOk(id, { resourceTemplates: MCP_RESOURCE_TEMPLATES }, origin, activeVersion);
+  }
+
   if (parsed.method === "resources/read") {
     const uri = typeof parsed.params?.uri === "string" ? parsed.params.uri : "";
+    const templateUriMatch = /^invitecraft:\/\/templates\/([a-z0-9-]{3,64})$/.exec(uri);
+    if (templateUriMatch?.[1]) {
+      const tpl = SHOWCASE_EXAMPLES.find((e) => e.id === templateUriMatch[1]);
+      if (!tpl) {
+        return jsonRpcError(id, -32602, `Template resource not found: ${uri}`, origin);
+      }
+      const cfg = tpl.buildConfig();
+      const cleanBase = baseUrl.replace(/\/+$/, "");
+      return jsonRpcOk(
+        id,
+        {
+          contents: [
+            {
+              uri,
+              mimeType: "application/json",
+              text: JSON.stringify({
+                id: tpl.id,
+                title: tpl.title,
+                occasion: tpl.occasion,
+                category: tpl.category,
+                badge: tpl.badge,
+                studioUrl: `${cleanBase}/?template=${tpl.id}`,
+                galleryUrl: `${cleanBase}/gallery?template=${tpl.id}`,
+                previewImage: `${cleanBase}${tpl.previewImage}`,
+                culturalProfile: {
+                  themeId: cfg.themeId,
+                  coverStyle: cfg.coverStyle,
+                  cardFormat: cfg.cardFormat,
+                  ritualType: cfg.ritualType,
+                  motionStyle: cfg.motionStyle,
+                  musicPreset: cfg.musicPreset,
+                  bilingual: cfg.bilingual ?? null,
+                },
+                sampleHeadline: cfg.headline,
+                sampleVenue: cfg.venueName,
+                sampleEvents: cfg.events.map((ev) => ({
+                  id: ev.id,
+                  title: ev.title,
+                  dateLabel: ev.dateLabel,
+                  timeLabel: ev.timeLabel,
+                  dressCode: ev.dressCode,
+                })),
+              }),
+            },
+          ],
+        },
+        origin,
+        activeVersion
+      );
+    }
     if (uri === "invitecraft://catalog/summary") {
       const catalog = buildAgentCatalogPayload(baseUrl);
       return jsonRpcOk(

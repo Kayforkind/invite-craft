@@ -8,7 +8,9 @@ InviteCraft Studio ships a built-in **Remote Streamable-HTTP MCP Server**, **`ll
 
 | Endpoint | Format | Auth | Purpose |
 |---|---|---|---|
-| `https://navigatorslab.com/invite/mcp` | Streamable HTTP JSON-RPC 2.0 (MCP `2025-06-18` / `2025-03-26` / `2024-11-05`) | Open for discovery & preview; `creator_email` + `creator_name` on publish; `manage_token` for host RSVP/PIN ops | Remote MCP Server exposing 6 typed tools, 2 resources, and 1 prompt |
+| `https://navigatorslab.com/invite/mcp` | Streamable HTTP JSON-RPC 2.0 (MCP `2025-06-18` / `2025-03-26` / `2024-11-05`) | Open for discovery & preview; `creator_email` + `creator_name` on publish; `manage_token` for host edits/RSVPs/moderation/PIN ops | Remote MCP Server exposing 8 typed tools, 2 resources, 1 resource template, and 1 prompt |
+| `https://registry.modelcontextprotocol.io/v0/servers?search=io.github.Kayforkind/invite-craft` | Official MCP Registry JSON | Public | Official MCP Registry entry (`io.github.Kayforkind/invite-craft`, OIDC published) |
+| `https://navigatorslab.com/invite/server.json` | MCP Server Card JSON (`2025-12-11` schema) | Public | Also served at `/.well-known/mcp/server-card.json` |
 | `https://navigatorslab.com/invite/llms.txt` | `text/plain` | Public | Machine-readable AI agent guide & policy |
 | `https://navigatorslab.com/invite/api/catalog` | `application/json` | Public | Live JSON catalog of all 40 templates, 12 covers, 8 formats, 17 rituals, 12 motion styles, 13 bilingual/RTL presets, and 10 Lyria tracks |
 | `https://navigatorslab.com/invite/api/openapi.json` | OpenAPI `3.1.0` JSON | Public | Drop-in schema for ChatGPT Actions, LangChain, CrewAI & AutoGen |
@@ -52,20 +54,23 @@ Or copy [`skills/invite-craft/SKILL.md`](../skills/invite-craft/SKILL.md) into y
 
 ---
 
-## 2. All 6 MCP Tools
+## 2. All 8 MCP Tools
 
 | Tool | Read-Only | Purpose |
 |---|---|---|
-| `list_cultural_catalog` | Yes | Search & filter all 40 templates, 12 covers, 8 formats, 17 rituals, 12 motion styles, 13 bilingual/RTL presets, and 10 Google Lyria tracks. |
+| `list_cultural_catalog` | Yes | Search & filter all 40 templates, 12 covers, 8 formats, 17 rituals, 12 motion styles, 13 bilingual/RTL presets, and 10 Google Lyria tracks (returns `?template=<id>` deep-links). |
 | `create_invite_preview` | Yes | Zero-auth, zero-DB-write interactive preview generator returning an instant `#d=...` link with hashed PINs and matched cultural profile. |
 | `publish_invitation` | No | Publishes a live hosted card at `https://navigatorslab.com/invite/<slug>` with WhatsApp/iMessage WebP previews, PBKDF2 PIN privacy, and RSVP tracking. Requires `creator_email` + `creator_name` for NavigatorsLab attribution. |
+| `update_published_invitation` | No | Patches a live hosted invitation (`headline`, `event_date_iso`, `venue_name`, `venue_address`, `maps_url`, `music_preset`, `ritual_type`, `events`, etc.) using `slug` + host `manage_token` while preserving existing photos and PIN hashes. |
 | `generate_guest_magic_links` | Yes | Converts up to 50 guest/family rows into personalized `?to=Name&seats=N` links + ready-to-send `wa.me` WhatsApp invite messages. |
-| `get_rsvp_summary` | Yes | Returns live attendance totals, dietary breakdown (Halal, Kosher, Vegetarian, Vegan, Gluten-Free), shuttle seats, and prompt-injection-fenced recent RSVPs & blessings (requires `slug` + `manage_token`). |
+| `get_rsvp_summary` | Yes | Returns live attendance totals, dietary breakdown (Halal, Kosher, Vegetarian, Vegan, Gluten-Free), shuttle seats, and per-call nonce-fenced recent RSVPs & blessings (requires `slug` + `manage_token`). |
+| `moderate_guest_blessing` | No (Destructive) | Shows, hides, or permanently deletes a guestbook blessing (`slug`, `manage_token`, `blessing_id`, `action: "show" | "hide" | "delete"`). |
 | `rotate_invitation_pins` | No (Destructive) | Resets main and/or per-event PINs via `manage_token` or `recovery_passphrase` and immediately revokes prior guest unlock tokens. |
 
-### MCP Resources & Prompts
+### MCP Resources, Resource Templates & Prompts
 - **Resource `invitecraft://catalog/summary`:** Complete structured JSON catalog.
 - **Resource `invitecraft://guide/how-to-use`:** Concise `llms.txt` operational guide.
+- **Resource Template `invitecraft://templates/{template_id}`:** Full cultural profile, sample events, and direct `?template=<id>` Studio/Gallery links for any of the 40 templates (listed via `resources/templates/list`).
 - **Prompt `design_cultural_invitation`:** End-to-end guided workflow from host brief -> catalog match -> live preview -> publish -> personalized guest links.
 
 ---

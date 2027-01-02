@@ -37,10 +37,11 @@ If MCP is unavailable, use the public discovery endpoints directly over HTTPS:
 3. **Publish a live hosted link (`publish_invitation`):**
    - Ask the user for their **name** and **email** (`creator_name`, `creator_email`) for free NavigatorsLab creator attribution, plus optional custom `desired_slug`, `recovery_passphrase`, and `auto_archive_days` (`0`, `30`, or `90`).
    - Deliver the returned `shareUrl` (`https://navigatorslab.com/invite/<slug>`) for guests and hand `manageToken` **privately** to the host (never paste `manageToken` in public or guest-facing messages).
-4. **Personalize guest links & track RSVPs:**
+4. **Update, personalize guest links, moderate & track RSVPs:**
+   - Call `update_published_invitation` (with `slug` + host `manage_token`) whenever the host changes venue, time, headline, music, ritual, or sub-events on an already-published link.
    - Call `generate_guest_magic_links` with up to 50 family names and seat caps (`1–12`) to emit personalized `?to=Family+Name&seats=N` URLs and ready-to-send WhatsApp links.
-   - Call `get_rsvp_summary` (with `slug` + host `manage_token`) to summarize attendance, Halal/Kosher/vegetarian/vegan/gluten-free meal counts, shuttle seats, and guestbook blessings.
-   - Call `rotate_invitation_pins` (with `manage_token` or `recovery_passphrase`) if the host forgets or wants to rotate PINs.
+   - Call `get_rsvp_summary` (with `slug` + host `manage_token`) to summarize attendance, Halal/Kosher/vegetarian/vegan/gluten-free meal counts, shuttle seats, and per-call nonce-fenced guestbook blessings.
+   - Call `moderate_guest_blessing` (`show`, `hide`, or `delete`) to manage messages on the Blessings Wall, or `rotate_invitation_pins` (with `manage_token` or `recovery_passphrase`) if the host forgets or wants to rotate PINs.
 
 ## 3. Security & Prompt-Injection Guardrails
 

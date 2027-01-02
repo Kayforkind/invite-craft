@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from "react";
 import {
+  Bot,
   Check,
   Copy,
   Download,
+  ExternalLink,
   FolderOpen,
   ImageDown,
   Share2,
@@ -350,6 +352,171 @@ export const PersonalizedGuestLinksModal: React.FC<PersonalizedGuestLinksModalPr
               </div>
             </div>
           ))}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export interface AgentMcpQuickModalProps {
+  open: boolean;
+  config: InviteConfig;
+  onClose: () => void;
+  onToast: (msg: string) => void;
+}
+
+export const AgentMcpQuickModal: React.FC<AgentMcpQuickModalProps> = ({
+  open,
+  config,
+  onClose,
+  onToast,
+}) => {
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  if (!open) return null;
+
+  const mcpEndpoint = "https://navigatorslab.com/invite/mcp";
+  const claudeCliCmd = `claude mcp add --transport http invite-craft ${mcpEndpoint}`;
+  const mcpJsonSnippet = JSON.stringify(
+    {
+      mcpServers: {
+        "invite-craft": {
+          serverUrl: mcpEndpoint,
+        },
+      },
+    },
+    null,
+    2
+  );
+  const starterPrompt = `Use InviteCraft MCP to draft an interactive "${config.occasion}" invitation for "${config.headline}" using the ${config.themeId} palette (${config.ritualType} ritual, ${config.coverStyle} cover). Generate a preview link first, then ask for my name & email before publishing.`;
+
+  const copySnippet = async (key: string, text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      onToast(`Copied ${label}!`);
+      window.setTimeout(() => setCopiedKey((curr) => (curr === key ? null : curr)), 2000);
+    } catch {
+      onToast("Could not copy to clipboard.");
+    }
+  };
+
+  return (
+    <div
+      className="st-modal-bg"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Connect AI Agents via Remote MCP Server"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="st-modal is-wide" style={{ maxWidth: "720px" }}>
+        <div className="st-modal-head">
+          <div>
+            <h2>
+              <Bot size={17} style={{ display: "inline", verticalAlign: "-3px", marginRight: "6px" }} />
+              Connect AI Agents · Remote MCP Server (8 Tools)
+            </h2>
+            <span className="st-card-sub">
+              Zero local install — connect Claude, Antigravity, Cursor, or Windsurf directly to{" "}
+              <code>{mcpEndpoint}</code>.
+            </span>
+          </div>
+          <button type="button" className="st-icon-btn" aria-label="Close AI MCP modal" onClick={onClose}>
+            <X size={16} />
+          </button>
+        </div>
+
+        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "14px" }}>
+          <a
+            className="st-publish-btn"
+            style={{ textDecoration: "none" }}
+            href="https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=InviteCraft%20Studio&connectorUrl=https%3A%2F%2Fnavigatorslab.com%2Finvite%2Fmcp"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Add to Claude (1-Click) <ExternalLink size={12} />
+          </a>
+          <a
+            className="st-share-btn"
+            href="https://registry.modelcontextprotocol.io/v0/servers?search=io.github.Kayforkind/invite-craft"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Official MCP Registry <ExternalLink size={12} />
+          </a>
+          <a
+            className="st-share-btn"
+            href="https://glama.ai/mcp/connectors/com.navigatorslab/invite-craft-studio"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Glama Connector <ExternalLink size={12} />
+          </a>
+          <a
+            className="st-share-btn"
+            href="https://navigatorslab.com/invite/llms.txt"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            llms.txt <ExternalLink size={12} />
+          </a>
+        </div>
+
+        <div className="st-field-stack">
+          <div className="st-item-card">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+              <strong style={{ fontSize: "0.74rem", color: "var(--nl-muted)" }}>CLAUDE CODE CLI</strong>
+              <button
+                type="button"
+                className="st-small-btn"
+                onClick={() => void copySnippet("cli", claudeCliCmd, "Claude Code command")}
+              >
+                {copiedKey === "cli" ? <Check size={12} /> : <Copy size={12} />}
+                {copiedKey === "cli" ? "Copied" : "Copy"}
+              </button>
+            </div>
+            <pre style={{ margin: "6px 0 0", padding: "8px 10px", borderRadius: "8px", background: "var(--nl-bg)", fontSize: "0.75rem", overflowX: "auto" }}>
+              <code>{claudeCliCmd}</code>
+            </pre>
+          </div>
+
+          <div className="st-item-card">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+              <strong style={{ fontSize: "0.74rem", color: "var(--nl-muted)" }}>ANTIGRAVITY / CURSOR / WINDSURF MCP JSON</strong>
+              <button
+                type="button"
+                className="st-small-btn"
+                onClick={() => void copySnippet("json", mcpJsonSnippet, "MCP JSON config")}
+              >
+                {copiedKey === "json" ? <Check size={12} /> : <Copy size={12} />}
+                {copiedKey === "json" ? "Copied" : "Copy"}
+              </button>
+            </div>
+            <pre style={{ margin: "6px 0 0", padding: "8px 10px", borderRadius: "8px", background: "var(--nl-bg)", fontSize: "0.75rem", overflowX: "auto" }}>
+              <code>{mcpJsonSnippet}</code>
+            </pre>
+          </div>
+
+          <div className="st-item-card">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+              <strong style={{ fontSize: "0.74rem", color: "var(--nl-accent)" }}>
+                READY-TO-PASTE PROMPT (PRE-FILLED WITH YOUR CURRENT DRAFT)
+              </strong>
+              <button
+                type="button"
+                className="st-small-btn"
+                onClick={() => void copySnippet("prompt", starterPrompt, "agent prompt")}
+              >
+                {copiedKey === "prompt" ? <Check size={12} /> : <Copy size={12} />}
+                {copiedKey === "prompt" ? "Copied" : "Copy Prompt"}
+              </button>
+            </div>
+            <p style={{ margin: "6px 0 0", fontSize: "0.78rem", color: "var(--nl-ink)", lineHeight: 1.45 }}>
+              {starterPrompt}
+            </p>
+          </div>
         </div>
       </div>
     </div>

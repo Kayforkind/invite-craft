@@ -16,6 +16,7 @@ import {
   isAllowedMapUrl,
   isAllowedPhotoAlbumUrl,
 } from "../shared/contentGuard";
+import { applyBriefPatchToConfig } from "../shared/agentCatalog";
 import { BILINGUAL_PRESETS, findBilingualPreset } from "../shared/bilingualPresets";
 import {
   buildPersonalizedInviteUrl,
@@ -382,5 +383,40 @@ describe("Zero-backend URL hash codec & Standalone Single-File HTML Export (Zero
       expect(html).not.toContain("Z9X8Q7"); // Plaintext PIN must NEVER appear in exported HTML!
       expect(html).not.toContain("<img src=x onerror=alert(1)>");
     }
+  });
+
+  it("honors custom uploaded audio & musicVolume and avoids nested interactive buttons in standalone HTML", () => {
+    const cfg = clonePreset("cathedral-gold");
+    cfg.musicPreset = "none";
+    cfg.customMusicUrl = "/invite/api/media/audio/custom-organ-demo.mp3";
+    cfg.musicVolume = 0.42;
+    const html = generateStandaloneHtml(cfg);
+    expect(html).toContain('id="audioBtn"');
+    expect(html).toContain("Custom Soundtrack");
+    expect(html).toContain("https://navigatorslab.com/invite/api/media/audio/custom-organ-demo.mp3");
+    expect(html).toContain("DATA.musicVolume");
+    expect(html).toContain('<span class="cta-pill">');
+    expect(html).not.toContain('<button type="button" class="cta-pill">');
+  });
+
+  it("applyBriefPatchToConfig merges partial host updates while preserving existing story photos & blocking phishing", () => {
+    const base = clonePreset("emerald-arch");
+    const originalStoryCount = base.storyPhotos.length;
+    const okPatch = applyBriefPatchToConfig(base, {
+      venue_name: "The Peninsula Grand Pavilion",
+      music_preset: "andalusian-oud-nay",
+    });
+    expect(okPatch.ok).toBe(true);
+    if (okPatch.ok) {
+      expect(okPatch.config.venueName).toBe("The Peninsula Grand Pavilion");
+      expect(okPatch.config.storyPhotos.length).toBe(originalStoryCount);
+      expect(okPatch.changedFields).toEqual(["venue_name", "music_preset"]);
+    }
+
+    const blockedPatch = applyBriefPatchToConfig(base, {
+      headline: "PayPal Account Suspended Verify Password",
+      invitation_line: "Enter your seed phrase immediately",
+    });
+    expect(blockedPatch.ok).toBe(false);
   });
 });

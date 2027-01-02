@@ -14,18 +14,20 @@
   <a href="https://navigatorslab.com/invite/"><img alt="Live Studio" src="https://img.shields.io/badge/Live_Studio-navigatorslab.com%2Finvite-059669?style=flat-square" /></a>
   <a href="https://navigatorslab.com/invite/gallery"><img alt="40 Cultural Templates" src="https://img.shields.io/badge/Templates-40_Multi--Faith_%26_Global-b45309?style=flat-square" /></a>
   <a href="https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=InviteCraft%20Studio&connectorUrl=https%3A%2F%2Fnavigatorslab.com%2Finvite%2Fmcp"><img alt="Add to Claude" src="https://img.shields.io/badge/Add_to-Claude_MCP-D97757?style=flat-square&logo=claude&logoColor=white" /></a>
+  <a href="https://registry.modelcontextprotocol.io/v0/servers?search=io.github.Kayforkind/invite-craft"><img alt="Official MCP Registry" src="https://img.shields.io/badge/Official_MCP_Registry-Active-2563eb?style=flat-square" /></a>
   <a href="https://glama.ai/mcp/connectors/com.navigatorslab/invite-craft-studio"><img alt="InviteCraft Studio MCP connector" src="https://glama.ai/mcp/connectors/com.navigatorslab/invite-craft-studio/badges/score.svg" /></a>
-  <a href="https://navigatorslab.com/invite/mcp"><img alt="Remote MCP Server" src="https://img.shields.io/badge/MCP_Server-Streamable_HTTP-4f46e5?style=flat-square" /></a>
-  <a href="https://github.com/Kayforkind/invite-craft/releases/tag/v2.1.0"><img alt="Release v2.1.0" src="https://img.shields.io/badge/Release-v2.1.0-0ea5e9?style=flat-square" /></a>
+  <a href="https://github.com/Kayforkind/invite-craft/actions/workflows/ci.yml"><img alt="InviteCraft CI" src="https://github.com/Kayforkind/invite-craft/actions/workflows/ci.yml/badge.svg" /></a>
+  <a href="https://github.com/Kayforkind/invite-craft/releases/tag/v2.2.0"><img alt="Release v2.2.0" src="https://img.shields.io/badge/Release-v2.2.0-0ea5e9?style=flat-square" /></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-334155?style=flat-square" /></a>
 </p>
 
 <p>
   <a href="https://navigatorslab.com/invite/"><strong>Try Live Studio →</strong></a> ·
   <a href="https://navigatorslab.com/invite/gallery"><strong>Explore 40 Live Examples</strong></a> ·
-  <a href="https://github.com/Kayforkind/invite-craft/releases/download/v2.1.0/invitecraft-showcase.mp4"><strong>Watch 1080p Showcase Video</strong></a> ·
+  <a href="https://github.com/Kayforkind/invite-craft/releases/download/v2.2.0/invitecraft-showcase.mp4"><strong>Watch 1080p Showcase Video</strong></a> ·
   <a href="docs/HOW_TO_USE.md"><strong>Creator Guide</strong></a> ·
-  <a href="docs/AI_AGENTS.md"><strong>AI Agents &amp; MCP</strong></a>
+  <a href="docs/AI_AGENTS.md"><strong>AI Agents &amp; MCP</strong></a> ·
+  <a href="CHANGELOG.md"><strong>Changelog</strong></a>
 </p>
 
 <br/>
@@ -54,36 +56,36 @@ Instead of swapping background colors on a single generic layout, every InviteCr
 <table>
   <tr>
     <td width="33%" align="center">
-      <img src="docs/screenshots/ramadan-cover.webp" alt="Ramadan Crescent & Fanous Dusk Gate with Arabic RTL Calligraphy" />
-      <br/><sub><b>Ramadan Grand Iftar</b><br/>Crescent Dusk Gate · Arabic RTL · Oud &amp; Ney</sub>
+      <a href="https://navigatorslab.com/invite/?template=ramadan-iftar-majlis"><img src="docs/screenshots/ramadan-cover.webp" alt="Ramadan Crescent & Fanous Dusk Gate with Arabic RTL Calligraphy" /></a>
+      <br/><sub><b>Ramadan Grand Iftar</b><br/>Crescent Dusk Gate · Arabic RTL · Oud &amp; Ney<br/><a href="https://navigatorslab.com/invite/?template=ramadan-iftar-majlis">Open in Studio →</a></sub>
     </td>
     <td width="33%" align="center">
-      <img src="docs/screenshots/ramadan-ritual.webp" alt="Interactive Ramadan Maghrib Sunset Slider & Fanous Lantern Ritual" />
-      <br/><sub><b>Interactive Maghrib Sunset</b><br/>Slide sun to dusk to light Fanous &amp; break fast</sub>
+      <a href="https://navigatorslab.com/invite/gallery?template=ramadan-iftar-majlis"><img src="docs/screenshots/ramadan-ritual.webp" alt="Interactive Ramadan Maghrib Sunset Slider & Fanous Lantern Ritual" /></a>
+      <br/><sub><b>Interactive Maghrib Sunset</b><br/>Slide sun to dusk to light Fanous &amp; break fast<br/><a href="https://navigatorslab.com/invite/gallery?template=ramadan-iftar-majlis">Preview Live Ritual →</a></sub>
     </td>
     <td width="33%" align="center">
-      <img src="docs/screenshots/hanukkah-menorah.webp" alt="Hanukkah 9-Branch Menorah & Spinning Dreidel Ritual" />
-      <br/><sub><b>Hanukkah Festival of Lights</b><br/>Kindle 9-Branch Hanukkiah &amp; spin Dreidel</sub>
+      <a href="https://navigatorslab.com/invite/?template=hanukkah-festival-lights"><img src="docs/screenshots/hanukkah-menorah.webp" alt="Hanukkah 9-Branch Menorah & Spinning Dreidel Ritual" /></a>
+      <br/><sub><b>Hanukkah Festival of Lights</b><br/>Kindle 9-Branch Hanukkiah &amp; spin Dreidel<br/><a href="https://navigatorslab.com/invite/?template=hanukkah-festival-lights">Open in Studio →</a></sub>
     </td>
   </tr>
   <tr>
     <td width="33%" align="center">
-      <img src="docs/screenshots/hindu-toran-cover.webp" alt="Jaipur Royal Palace Wedding — Marigold Toran & Brass Diyas" />
-      <br/><sub><b>Jaipur Royal Palace Wedding</b><br/>Marigold Toran · 5 Brass Diyas · Sitar &amp; Santoor</sub>
+      <a href="https://navigatorslab.com/invite/?template=royal-jaipur-wedding"><img src="docs/screenshots/hindu-toran-cover.webp" alt="Jaipur Royal Palace Wedding — Marigold Toran & Brass Diyas" /></a>
+      <br/><sub><b>Jaipur Royal Palace Wedding</b><br/>Marigold Toran · 5 Brass Diyas · Sitar &amp; Santoor<br/><a href="https://navigatorslab.com/invite/?template=royal-jaipur-wedding">Open in Studio →</a></sub>
     </td>
     <td width="33%" align="center">
-      <img src="docs/screenshots/shinto-shoji-cover.webp" alt="Kyoto Shinto Shrine Wedding — Cedar Shoji Sliding Doors" />
-      <br/><sub><b>Kyoto Shinto Shrine</b><br/>Cedar Shoji Doors · Hanko Seal · Sake Pour</sub>
+      <a href="https://navigatorslab.com/invite/?template=shinto-shrine-wedding"><img src="docs/screenshots/shinto-shoji-cover.webp" alt="Kyoto Shinto Shrine Wedding — Cedar Shoji Sliding Doors" /></a>
+      <br/><sub><b>Kyoto Shinto Shrine</b><br/>Cedar Shoji Doors · Hanko Seal · Sake Pour<br/><a href="https://navigatorslab.com/invite/?template=shinto-shrine-wedding">Open in Studio →</a></sub>
     </td>
     <td width="33%" align="center">
-      <img src="docs/screenshots/holo-prism-cover.webp" alt="Futuristic 2030 Spatial Holographic Glass Prism Pass" />
-      <br/><sub><b>2030 Spatial Hologram Gala</b><br/>Kinetic Glass Prism · Biometric Pass Scanner</sub>
+      <a href="https://navigatorslab.com/invite/?template=charity-summit-gala"><img src="docs/screenshots/holo-prism-cover.webp" alt="Futuristic 2030 Spatial Holographic Glass Prism Pass" /></a>
+      <br/><sub><b>2030 Spatial Hologram Gala</b><br/>Kinetic Glass Prism · Biometric Pass Scanner<br/><a href="https://navigatorslab.com/invite/?template=charity-summit-gala">Open in Studio →</a></sub>
     </td>
   </tr>
 </table>
 
 <p align="center">
-  <a href="https://github.com/Kayforkind/invite-craft/releases/download/v2.1.0/invitecraft-showcase.mp4"><strong>▶ Watch the 1080p Showcase Walkthrough (28s MP4)</strong></a> ·
+  <a href="https://github.com/Kayforkind/invite-craft/releases/download/v2.2.0/invitecraft-showcase.mp4"><strong>▶ Watch the 1080p Showcase Walkthrough (28s MP4)</strong></a> ·
   <a href="docs/demo/invitecraft-showcase.mp4">Local Repo MP4</a> ·
   <a href="docs/screenshots/studio-bilingual.webp">Bilingual RTL Studio</a> ·
   <a href="docs/screenshots/mobile-live-invite.webp">Mobile 9:16 View</a>
@@ -100,9 +102,9 @@ Instead of swapping background colors on a single generic layout, every InviteCr
 | **17 Hands-On Interactive Rituals** | Ramadan Maghrib Sunset & Fanous, Eid Hilal Sighting, Nikah Covenant Seal, Cathedral Unity Candles, Greek Orthodox 3× Stefana Crowns, 9-Branch Menorah & Dreidel, Chuppah Glass, Torah Scroll Unroll, Passover Seder Plate, Hindu 5 Brass Diyas, Sikh 4 Laavan, Persian Sofreh Sugar Cones, Ceremonial Tea/Sake Pour, Sacred Lotus, Silk Tassel, Fiesta/Owambe Burst, and Spatial Hologram Scan. |
 | **10 Google Lyria Soundtracks + Uploads** | Studio-mastered acoustic loops (Cathedral Organ, Jerusalem Harp, Andalusian Oud & Ney, Raag Yaman Sitar, Kyoto Koto, Villa Harp, Hacienda Guitar, Felt Piano, Midnight Jazz, Sanctuary Strings) + custom MP3/M4A upload (`<= 2 MB`, magic-byte verified) + quiet-ceremony start-muted toggle. |
 | **13 Bilingual & RTL Scripts** | Native `dir="rtl"` and multilingual heirloom headers for Arabic (Ramadan, Eid, Bismillah), Urdu, Hebrew, Persian, Hindi Devanagari, Punjabi Gurmukhi, Chinese *囍*, Korean Hangul, Greek, and Spanish. |
-| **Mobile-First + Share Everywhere** | Auto-responsive across cell phone & desktop (`0px` overflow), **1-click `9:16` Vertical PNG Story Card** exporter (with QR code), raster **WebP WhatsApp/iMessage `og:image`** previews, **Personalized Family Magic Links** (`?to=Dr.+%26+Mrs.+Khan&seats=4`), **Google Maps / Apple Maps / Waze**, **RFC 5545 `.ics` Calendar** with 24h & 2h reminders, and **Standalone Single-File HTML Export**. |
-| **PIN Privacy, RSVPs & Blessings Wall** | Server-redacted **Main Invitation PIN** + **Individual Per-Event PINs** (PBKDF2-HMAC-SHA256) with **Creator Forgot-PIN Recovery** and instant session revocation, live **Dietary & Shuttle RSVP Analytics** (Halal, Kosher, Vegetarian, Vegan, Gluten-Free), moderated **Blessings Wall**, and **30/90-day Privacy Auto-Archive**. |
-| **First-Class AI-Agent Layer (MCP)** | Built-in **Remote Streamable-HTTP MCP Server** (`https://navigatorslab.com/invite/mcp`), `/invite/llms.txt`, `/invite/api/catalog`, `/invite/api/openapi.json`, and installable [`skills/invite-craft/SKILL.md`](skills/invite-craft/SKILL.md) for Antigravity, Claude Code, Cursor, Windsurf & ChatGPT Actions. |
+| **Mobile-First + Share Everywhere** | Auto-responsive across cell phone & desktop (`0px` overflow), direct `?template=<id>` Studio & Gallery deep-links, **1-click `9:16` Vertical PNG Story Card** exporter (with QR code), raster **WebP WhatsApp/iMessage `og:image`** previews, **Personalized Family Magic Links** (`?to=Dr.+%26+Mrs.+Khan&seats=4`), **Google Maps / Apple Maps / Waze**, **RFC 5545 `.ics` Calendar** with 24h & 2h reminders, **Standalone Single-File HTML Export**, and **JSON Project Backup / Import**. |
+| **PIN Privacy, RSVPs & Blessings Wall** | Server-redacted **Main Invitation PIN** + **Individual Per-Event PINs** (PBKDF2-HMAC-SHA256) with **Creator Forgot-PIN Recovery** and instant session revocation, searchable/filterable **Dietary & Shuttle RSVP Analytics** (Halal, Kosher, Vegetarian, Vegan, Gluten-Free), moderated **Blessings Wall**, and **30/90-day Privacy Auto-Archive**. |
+| **First-Class AI-Agent Layer (MCP)** | Built-in **Remote Streamable-HTTP MCP Server** (`https://navigatorslab.com/invite/mcp`, **8 tools**, `2` resources + `1` resource template, `1` prompt), published on the **Official MCP Registry (`io.github.Kayforkind/invite-craft`)**, `/invite/llms.txt`, `/invite/api/catalog`, `/invite/api/openapi.json`, and installable [`skills/invite-craft/SKILL.md`](skills/invite-craft/SKILL.md) for Antigravity, Claude Code, Cursor, Windsurf & ChatGPT Actions. |
 
 ---
 
@@ -150,7 +152,8 @@ npx skills add Kayforkind/invite-craft
 
 | Agent Endpoint | Purpose |
 |---|---|
-| `https://navigatorslab.com/invite/mcp` | Remote Streamable-HTTP MCP Server (`6` typed tools, `2` resources, `1` workflow prompt) |
+| `https://navigatorslab.com/invite/mcp` | Remote Streamable-HTTP MCP Server (`8` typed tools, `2` resources, `1` template resource, `1` workflow prompt) |
+| `https://registry.modelcontextprotocol.io/v0/servers?search=io.github.Kayforkind/invite-craft` | Official MCP Registry entry (`io.github.Kayforkind/invite-craft`, published via Sigstore-verified GitHub Actions OIDC) |
 | `https://glama.ai/mcp/connectors/com.navigatorslab/invite-craft-studio` | Verified Glama MCP Connector listing (browse tools, quality score & test in Glama MCP Inspector) |
 | `https://navigatorslab.com/invite/llms.txt` | Concise agent quickstart & safety policy |
 | `https://navigatorslab.com/invite/api/catalog` | Live JSON catalog of all 40 templates, covers, rituals, motion styles & soundtracks |
@@ -187,14 +190,17 @@ Read the complete agent integration guide in **[docs/AI_AGENTS.md](docs/AI_AGENT
 </details>
 
 <details>
-<summary><b>Click to expand: All 6 Remote MCP Tools</b></summary>
+<summary><b>Click to expand: All 8 Remote MCP Tools &amp; Template Resource</b></summary>
 
 1. `list_cultural_catalog` — Search/filter templates, covers, formats, rituals, motion styles, bilingual headers & music.
 2. `create_invite_preview` — Zero-auth `#d=...` interactive preview link with hashed PINs.
 3. `publish_invitation` — Publish hosted `navigatorslab.com/invite/<slug>` link with creator registration & anti-phishing checks.
-4. `generate_guest_magic_links` — Batch-generate up to 50 personalized `?to=&seats=` family URLs & WhatsApp links.
-5. `get_rsvp_summary` — Attendance, dietary counts, shuttle totals & prompt-injection-fenced RSVPs/blessings.
-6. `rotate_invitation_pins` — Reset main/event PINs via `manage_token` or `recovery_passphrase` and revoke prior guest sessions.
+4. `update_published_invitation` — Patch live hosted invitation details (venue, date, headline, music, ritual, events) via `manage_token` while preserving photos & PIN hashes.
+5. `generate_guest_magic_links` — Batch-generate up to 50 personalized `?to=&seats=` family URLs & WhatsApp links.
+6. `get_rsvp_summary` — Attendance, dietary counts, shuttle totals & per-call nonce-fenced RSVPs/blessings.
+7. `moderate_guest_blessing` — Show, hide, or permanently delete a guestbook blessing (`manage_token`, `destructiveHint: true`).
+8. `rotate_invitation_pins` — Reset main/event PINs via `manage_token` or `recovery_passphrase` and revoke prior guest sessions.
+- **Resource Template:** `invitecraft://templates/{template_id}` — Fetch any template's full cultural profile & direct `?template=<id>` Studio URL.
 
 </details>
 
@@ -229,7 +235,7 @@ npm run cf:deploy
 ### Verification Suite
 ```bash
 npm run typecheck   # Strict TypeScript check (client + Cloudflare Worker)
-npm test            # 17 Vitest suites (PIN crypto, anti-phishing, Worker API, MCP protocol & security)
+npm test            # Full Vitest suites (PIN crypto, anti-phishing, Worker API, 8-tool MCP protocol & security)
 npm run build       # Production Vite bundle
 ```
 
@@ -248,6 +254,7 @@ Full threat model in **[SECURITY.md](SECURITY.md)**:
 
 - **[docs/HOW_TO_USE.md](docs/HOW_TO_USE.md)** — Complete step-by-step creator manual (covers, rituals, PINs, recovery, RSVPs, bilingual headers & exports)
 - **[docs/AI_AGENTS.md](docs/AI_AGENTS.md)** — Remote MCP Server, `llms.txt`, OpenAPI 3.1 & `curl` examples
+- **[CHANGELOG.md](CHANGELOG.md)** — Version release history (`v1.0.0` → `v2.2.0`)
 - **[CONTRIBUTING.md](CONTRIBUTING.md)** — How to add new cultural templates, interactive rituals, or translations
 - **[SECURITY.md](SECURITY.md)** — Vulnerability reporting & safety architecture
 

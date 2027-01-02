@@ -1,5 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, Eye, Github, Music2, Play, Search, Sparkles, Square, X } from "lucide-react";
+import {
+  ArrowRight,
+  Check,
+  Eye,
+  Github,
+  Link2,
+  Monitor,
+  Music2,
+  Play,
+  Search,
+  Smartphone,
+  Sparkles,
+  Square,
+  X,
+} from "lucide-react";
 import {
   resolveShowcaseUrl,
   SHOWCASE_CATEGORIES,
@@ -16,8 +30,12 @@ import "../styles/studio.css";
 
 const DRAFT_KEY = "nl_invitecraft_draft_v5";
 
-function getInitialGalleryFilter(): { category: "All" | ShowcaseCategory; query: string } {
-  if (typeof window === "undefined") return { category: "All", query: "" };
+function getInitialGalleryFilter(): {
+  category: "All" | ShowcaseCategory;
+  query: string;
+  template: ShowcaseExample | null;
+} {
+  if (typeof window === "undefined") return { category: "All", query: "", template: null };
   try {
     const params = new URLSearchParams(window.location.search);
     const rawCat = (params.get("category") ?? "").trim().toLowerCase();
@@ -25,9 +43,13 @@ function getInitialGalleryFilter(): { category: "All" | ShowcaseCategory; query:
       (c) => c.toLowerCase() === rawCat || c.toLowerCase().replace(/[^a-z0-9]+/g, "-") === rawCat
     );
     const rawQ = (params.get("q") ?? "").trim().slice(0, 80);
-    return { category: matchedCat ?? "All", query: rawQ };
+    const rawTpl = (params.get("template") ?? "").trim().toLowerCase();
+    const matchedTpl = rawTpl
+      ? (SHOWCASE_EXAMPLES.find((ex) => ex.id.toLowerCase() === rawTpl) ?? null)
+      : null;
+    return { category: matchedCat ?? "All", query: rawQ, template: matchedTpl };
   } catch {
-    return { category: "All", query: "" };
+    return { category: "All", query: "", template: null };
   }
 }
 
@@ -35,9 +57,45 @@ export const GalleryPage: React.FC = () => {
   const initial = useMemo(() => getInitialGalleryFilter(), []);
   const [category, setCategory] = useState<"All" | ShowcaseCategory>(initial.category);
   const [query, setQuery] = useState(initial.query);
-  const [previewExample, setPreviewExample] = useState<ShowcaseExample | null>(null);
+  const [previewExample, setPreviewExample] = useState<ShowcaseExample | null>(initial.template);
+  const [previewLayout, setPreviewLayout] = useState<"mobile" | "desktop">("mobile");
+  const [copiedTplId, setCopiedTplId] = useState<string | null>(null);
   const [playingTrackId, setPlayingTrackId] = useState<string | null>(null);
   const audioRef = useRef<AmbientChimePlayer | null>(null);
+
+  const syncTemplateQueryParam = (nextTpl: ShowcaseExample | null) => {
+    if (typeof window === "undefined") return;
+    try {
+      const url = new URL(window.location.href);
+      if (nextTpl) {
+        url.searchParams.set("template", nextTpl.id);
+      } else {
+        url.searchParams.delete("template");
+      }
+      window.history.replaceState({}, "", url.toString());
+    } catch {
+      // ignore URL update issues
+    }
+  };
+
+  const openPreview = (ex: ShowcaseExample) => {
+    setPreviewExample(ex);
+    syncTemplateQueryParam(ex);
+  };
+
+  const closePreview = () => {
+    setPreviewExample(null);
+    syncTemplateQueryParam(null);
+  };
+
+  useEffect(() => {
+    if (!previewExample) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closePreview();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [previewExample]);
 
   const handleSelectCategory = (nextCat: "All" | ShowcaseCategory) => {
     setCategory(nextCat);
@@ -71,15 +129,33 @@ export const GalleryPage: React.FC = () => {
       if (category !== "All" && ex.category !== category) return false;
       if (!q) return true;
       const track = resolveMusicTrack(ex.musicPreset);
+      const sampleCfg = ex.buildConfig();
+      const ritualLabel = RITUAL_META.find((r) => r.id === sampleCfg.ritualType)?.label ?? "";
+      const themeName = THEMES[ex.themeId]?.name ?? "";
       return (
+        ex.id.toLowerCase().includes(q) ||
         ex.title.toLowerCase().includes(q) ||
         ex.occasion.toLowerCase().includes(q) ||
         ex.category.toLowerCase().includes(q) ||
         ex.badge.toLowerCase().includes(q) ||
+        ritualLabel.toLowerCase().includes(q) ||
+        themeName.toLowerCase().includes(q) ||
         (track?.title.toLowerCase().includes(q) ?? false)
       );
     });
   }, [category, query]);
+
+  const handleCopyTemplateLink = async (ex: ShowcaseExample) => {
+    try {
+      const isSubpath = window.location.pathname.startsWith("/invite");
+      const url = `${window.location.origin}${isSubpath ? "/invite/gallery" : "/gallery"}?template=${encodeURIComponent(ex.id)}`;
+      await navigator.clipboard.writeText(url);
+      setCopiedTplId(ex.id);
+      window.setTimeout(() => setCopiedTplId((curr) => (curr === ex.id ? null : curr)), 2000);
+    } catch {
+      // clipboard unavailable
+    }
+  };
 
   const handleToggleTrack = (ex: ShowcaseExample, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -102,7 +178,7 @@ export const GalleryPage: React.FC = () => {
       // safe fallback
     }
     const isSubpath = window.location.pathname.startsWith("/invite");
-    window.location.href = isSubpath ? "/invite/" : "/";
+    window.location.href = `${isSubpath ? "/invite/" : "/"}?template=${encodeURIComponent(ex.id)}`;
   };
 
   const studioHref =
@@ -245,8 +321,17 @@ export const GalleryPage: React.FC = () => {
               >
                 <div
                   className="st-example-img-wrap"
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Preview ${ex.title}`}
                   style={{ cursor: "pointer" }}
-                  onClick={() => setPreviewExample(ex)}
+                  onClick={() => openPreview(ex)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      openPreview(ex);
+                    }
+                  }}
                 >
                   <img src={resolveShowcaseUrl(ex.previewImage)} alt={ex.title} loading="lazy" />
                   <span className="st-example-badge">{ex.badge}</span>
@@ -283,7 +368,7 @@ export const GalleryPage: React.FC = () => {
                     <button
                       type="button"
                       className="st-small-btn"
-                      onClick={() => setPreviewExample(ex)}
+                      onClick={() => openPreview(ex)}
                     >
                       <Eye size={12} /> Preview
                     </button>
@@ -309,16 +394,52 @@ export const GalleryPage: React.FC = () => {
           role="dialog"
           aria-modal="true"
           aria-label={`Live preview of ${previewExample.title}`}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closePreview();
+          }}
         >
-          <div className="st-modal" style={{ maxWidth: "460px", padding: "14px" }}>
-            <div className="st-modal-head" style={{ marginBottom: "10px" }}>
+          <div
+            className="st-modal"
+            style={{
+              maxWidth: previewLayout === "desktop" ? "940px" : "460px",
+              width: "min(96vw, 940px)",
+              padding: "14px",
+              transition: "max-width 0.2s ease",
+            }}
+          >
+            <div className="st-modal-head" style={{ marginBottom: "10px", flexWrap: "wrap", gap: "8px" }}>
               <div>
                 <h2 style={{ fontSize: "0.95rem" }}>{previewExample.title}</h2>
                 <span className="st-card-sub">
                   {previewExample.category} · {THEMES[previewExample.themeId].name}
                 </span>
               </div>
-              <div style={{ display: "flex", gap: "6px" }}>
+              <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" }}>
+                <div className="st-segmented" role="group" aria-label="Preview layout">
+                  <button
+                    type="button"
+                    className={`st-seg-btn ${previewLayout === "mobile" ? "is-active" : ""}`}
+                    onClick={() => setPreviewLayout("mobile")}
+                  >
+                    <Smartphone size={12} /> Mobile
+                  </button>
+                  <button
+                    type="button"
+                    className={`st-seg-btn ${previewLayout === "desktop" ? "is-active" : ""}`}
+                    onClick={() => setPreviewLayout("desktop")}
+                  >
+                    <Monitor size={12} /> Desktop
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="st-small-btn"
+                  onClick={() => void handleCopyTemplateLink(previewExample)}
+                  title="Copy direct shareable link to this template"
+                >
+                  {copiedTplId === previewExample.id ? <Check size={12} /> : <Link2 size={12} />}
+                  {copiedTplId === previewExample.id ? "Copied" : "Copy Link"}
+                </button>
                 <button
                   type="button"
                   className="st-publish-btn"
@@ -330,7 +451,8 @@ export const GalleryPage: React.FC = () => {
                 <button
                   type="button"
                   className="st-icon-btn"
-                  onClick={() => setPreviewExample(null)}
+                  aria-label="Close preview"
+                  onClick={closePreview}
                 >
                   <X size={16} />
                 </button>
@@ -348,7 +470,7 @@ export const GalleryPage: React.FC = () => {
               <InviteRenderer
                 config={previewExample.buildConfig()}
                 embedded
-                forcedLayout="mobile"
+                forcedLayout={previewLayout}
               />
             </div>
           </div>
