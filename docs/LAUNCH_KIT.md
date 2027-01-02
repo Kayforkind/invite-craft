@@ -27,14 +27,18 @@ Everything below is ready to copy-paste. All live URLs, category SEO previews (`
 
 ---
 
-## 1. MCP & AI-Agent Directory Status (Verified Dec 2026)
+## 1. MCP & AI-Agent Directory Status (Verified Jan 2027)
 
 | Directory / Registry | Status | Next Action |
 |---|---|---|
+| **Official MCP Registry** (`https://registry.modelcontextprotocol.io/v0/servers?search=io.github.Kayforkind/invite-craft`) | **Approved & Live (`v2.3.0`, `isLatest: true`)** | Automated via zero-secret GitHub Actions OIDC on every `v*` tag |
+| **`mcpservers.org`** (`https://mcpservers.org/servers/kayforkind/invite-craft`) | **Approved & Live!** (Free `$0` tier approved Jan 1, 2027) | Official `mcpservers.org/badge.svg` live in `README.md`, Studio AI/MCP modal & `/apps/invite-craft/` |
+| **Glama Connectors** (`https://glama.ai/mcp/connectors/com.navigatorslab/invite-craft-studio`) | **Approved & Live!** (`badges/score.svg` live) | Backlink live on `navigatorslab.com/apps/invite-craft/` & `README.md` |
+| **`punkpeye/awesome-remote-mcp-servers`** (7.2k+ ★) | **PR #11147 Opened (`check-submission` CI green)** (`https://github.com/punkpeye/awesome-remote-mcp-servers/pull/11147`) | Awaiting maintainer merge |
+| **`zhuima/awesome-cloudflare`** (15.7k+ ★) | **PR #502 Opened** (`https://github.com/zhuima/awesome-cloudflare/pull/502`) | Awaiting maintainer merge |
 | **`jaw9c/awesome-remote-mcp-servers`** (1.2k+ ★) | **PR #5525 Opened** (`https://github.com/jaw9c/awesome-remote-mcp-servers/pull/5525`) | Awaiting maintainer merge |
 | **Google Search Console (`navigatorslab.com`)** | **Submitted** (`https://navigatorslab.com/invite/sitemap.xml` + added to root `robots.txt` & `ai-catalog.json`) | Indexing automatically |
-| **PulseMCP** (`https://www.pulsemcp.com/submit`) | **Submitted** (`sqgVaHDQYtPUQBFhVqk8m6wK`); root `https://navigatorslab.com/.well-known/ai-catalog.json` now lists InviteCraft Studio MCP | Resubmit `https://navigatorslab.com/.well-known/ai-catalog.json` if Cloudflare Bot Fight Mode blocked their initial fetch |
-| **Glama Connectors** (`https://glama.ai/mcp/connectors/com.navigatorslab/invite-craft-studio`) | **Approved & Live!** (`badges/score.svg` live) | Backlink added to `navigatorslab.com/invite/` & README; PR opening on `punkpeye/awesome-remote-mcp-servers` (7.2k+ ★) |
+| **PulseMCP** (`https://www.pulsemcp.com/submit`) | **Submitted** (`sqgVaHDQYtPUQBFhVqk8m6wK`); root `https://navigatorslab.com/.well-known/ai-catalog.json` lists InviteCraft Studio MCP | Awaiting directory refresh |
 | **MCP.so** (`https://mcp.so/submit`) | **Paid (`$69`–`$99`)** | Optional — skipped free pass |
 | **Smithery** (`smithery.ai/new`) | **Discontinued Oct 31, 2026 (`404`)** | Closed to public submissions |
 

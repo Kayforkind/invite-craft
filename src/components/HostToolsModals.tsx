@@ -456,6 +456,14 @@ export const AgentMcpQuickModal: React.FC<AgentMcpQuickModalProps> = ({
           </a>
           <a
             className="st-share-btn"
+            href="https://mcpservers.org/servers/kayforkind/invite-craft"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            mcpservers.org <ExternalLink size={12} />
+          </a>
+          <a
+            className="st-share-btn"
             href="https://navigatorslab.com/invite/llms.txt"
             target="_blank"
             rel="noopener noreferrer"

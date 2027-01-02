@@ -10,6 +10,7 @@ InviteCraft Studio ships a built-in **Remote Streamable-HTTP MCP Server**, **`ll
 |---|---|---|---|
 | `https://navigatorslab.com/invite/mcp` | Streamable HTTP JSON-RPC 2.0 (MCP `2025-06-18` / `2025-03-26` / `2024-11-05`) | Open for discovery & preview; `creator_email` + `creator_name` on publish; `manage_token` for host edits/RSVPs/check-in/moderation/PIN ops | Remote MCP Server exposing 10 typed tools, 2 resources, 1 resource template, and 1 prompt |
 | `https://registry.modelcontextprotocol.io/v0/servers?search=io.github.Kayforkind/invite-craft` | Official MCP Registry JSON | Public | Official MCP Registry entry (`io.github.Kayforkind/invite-craft`, OIDC published) |
+| `https://mcpservers.org/servers/kayforkind/invite-craft` | Web Directory | Public | Approved `mcpservers.org` directory listing for InviteCraft Studio MCP Server |
 | `https://navigatorslab.com/invite/server.json` | MCP Server Card JSON (`2025-12-11` schema) | Public | Also served at `/.well-known/mcp/server-card.json` |
 | `https://navigatorslab.com/invite/llms.txt` | `text/plain` | Public | Machine-readable AI agent guide & policy |
 | `https://navigatorslab.com/invite/api/catalog` | `application/json` | Public | Live JSON catalog of all 40 templates, 12 covers, 8 formats, 17 rituals, 12 motion styles, 13 bilingual/RTL presets, and 10 Lyria tracks |

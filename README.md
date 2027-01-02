@@ -16,6 +16,7 @@
   <a href="https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=InviteCraft%20Studio&connectorUrl=https%3A%2F%2Fnavigatorslab.com%2Finvite%2Fmcp"><img alt="Add to Claude" src="https://img.shields.io/badge/Add_to-Claude_MCP-D97757?style=flat-square&logo=claude&logoColor=white" /></a>
   <a href="https://registry.modelcontextprotocol.io/v0/servers?search=io.github.Kayforkind/invite-craft"><img alt="Official MCP Registry" src="https://img.shields.io/badge/Official_MCP_Registry-Active-2563eb?style=flat-square" /></a>
   <a href="https://glama.ai/mcp/connectors/com.navigatorslab/invite-craft-studio"><img alt="InviteCraft Studio MCP connector" src="https://glama.ai/mcp/connectors/com.navigatorslab/invite-craft-studio/badges/score.svg" /></a>
+  <a href="https://mcpservers.org/servers/kayforkind/invite-craft"><img alt="Listed on mcpservers.org" src="https://mcpservers.org/badge.svg" height="20" /></a>
   <a href="https://github.com/Kayforkind/invite-craft/actions/workflows/ci.yml"><img alt="InviteCraft CI" src="https://github.com/Kayforkind/invite-craft/actions/workflows/ci.yml/badge.svg" /></a>
   <a href="https://github.com/Kayforkind/invite-craft/releases/tag/v2.3.0"><img alt="Release v2.3.0" src="https://img.shields.io/badge/Release-v2.3.0-0ea5e9?style=flat-square" /></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-334155?style=flat-square" /></a>
@@ -155,6 +156,7 @@ npx skills add Kayforkind/invite-craft
 | `https://navigatorslab.com/invite/mcp` | Remote Streamable-HTTP MCP Server (`10` typed tools, `2` resources, `1` template resource, `1` workflow prompt) |
 | `https://registry.modelcontextprotocol.io/v0/servers?search=io.github.Kayforkind/invite-craft` | Official MCP Registry entry (`io.github.Kayforkind/invite-craft`, published via Sigstore-verified GitHub Actions OIDC) |
 | `https://glama.ai/mcp/connectors/com.navigatorslab/invite-craft-studio` | Verified Glama MCP Connector listing (browse tools, quality score & test in Glama MCP Inspector) |
+| `https://mcpservers.org/servers/kayforkind/invite-craft` | Approved `mcpservers.org` directory listing for InviteCraft Studio MCP Server |
 | `https://navigatorslab.com/invite/llms.txt` | Concise agent quickstart & safety policy |
 | `https://navigatorslab.com/invite/api/catalog` | Live JSON catalog of all 40 templates, covers, rituals, motion styles & soundtracks |
 | `https://navigatorslab.com/invite/api/openapi.json` | OpenAPI 3.1.0 spec for ChatGPT Custom GPT Actions, LangChain, CrewAI & AutoGen |
