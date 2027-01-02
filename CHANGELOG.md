@@ -2,6 +2,14 @@
 
 All notable changes to **InviteCraft Studio** by NavigatorsLab are documented here.
 
+## [2.4.1] — 2027-01-02
+
+### Fixed & Polished
+- **Single-Row `1280px` Studio Topbar & Mobile `390px` Profile Access:** Compacted Studio topbar spacing at `<= 1360px` so the `Create Profile` pill stays strictly single-row without wrapping, and added dedicated `.st-profile-pill` mobile visibility across both Studio (`/invite/`) and Gallery (`/invite/gallery`).
+- **Zero Horizontal Scrollbar on 30-Theme Swatch Grid:** Added `min-width: 0`, `overflow-x: hidden`, and `overflow-wrap: anywhere` to `.st-theme-grid` / `.st-theme-tile` / `.st-theme-name` so the 5-column swatch selector scrolls vertically only.
+- **Wax-Seal Envelope Vertical Clearance:** Increased `.ic-envelope-pocket` height (`78% → 84%`) with explicit flex gap and wax-seal margins (`68×68px`) so longer occasion subtitles like `"NEW HOME ANNOUNCEMENT"` maintain clean breathing room above the seal and CTA.
+- **Non-Overlapping Studio Toast Placement:** Moved `.st-toast` to top-right on desktop (`top: 64px; right: 18px`) and top-center below the header on mobile (`top: 56px`, `pointer-events: none`, `2.6s` auto-dismiss) so initial template load notices never cover the cover CTA button or bottom nav bar.
+
 ## [2.4.0] — 2027-01-02
 
 ### Added

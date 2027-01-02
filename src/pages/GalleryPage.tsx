@@ -269,14 +269,16 @@ export const GalleryPage: React.FC = () => {
             rel="noopener noreferrer"
           >
             <Github size={13} />
-            <span>Open Source ★</span>
+            <span>
+              <span className="st-hide-compact">Open Source </span>★
+            </span>
           </a>
         </div>
         <div className="st-right-actions">
           {profile ? (
             <button
               type="button"
-              className="st-gh-badge"
+              className="st-gh-badge st-profile-pill"
               style={{ cursor: "pointer", fontWeight: 700 }}
               onClick={() => setProfileModalOpen(true)}
             >
@@ -301,7 +303,7 @@ export const GalleryPage: React.FC = () => {
           ) : (
             <button
               type="button"
-              className="st-gh-badge"
+              className="st-gh-badge st-profile-pill"
               style={{ cursor: "pointer", fontWeight: 700 }}
               onClick={() => {
                 pendingBookmarkRef.current = null;
@@ -310,7 +312,10 @@ export const GalleryPage: React.FC = () => {
               }}
             >
               <UserPlus size={13} />
-              <span>Create Profile / Sign In</span>
+              <span>
+                <span className="st-hide-mobile">Create </span>Profile
+                <span className="st-hide-compact"> / Sign In</span>
+              </span>
             </button>
           )}
           <a className="st-publish-btn" style={{ textDecoration: "none" }} href={studioHref}>

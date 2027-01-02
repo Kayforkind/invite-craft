@@ -1,6 +1,6 @@
 {
   "name": "invite-craft",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "private": false,
   "description": "Open-source interactive tactile digital invitation studio by NavigatorsLab — mobile-first, auto-responsive, single-file HTML export & Cloudflare Workers live links + RSVP.",
   "license": "MIT",

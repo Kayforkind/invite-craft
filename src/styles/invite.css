@@ -285,7 +285,7 @@ body,
 .ic-envelope-pocket {
   position: relative;
   width: 100%;
-  height: 78%;
+  height: 84%;
   border-radius: 14px;
   background: linear-gradient(180deg, #fbf9f4 0%, #efe9df 100%);
   box-shadow: 0 14px 32px rgba(55, 45, 36, 0.14), inset 0 1px 0 #ffffff;
@@ -294,7 +294,8 @@ body,
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  padding: 24px 16px;
+  gap: 10px;
+  padding: 18px 16px;
   text-align: center;
   overflow: hidden;
 }
@@ -331,8 +332,10 @@ body,
 .ic-wax-seal {
   position: relative;
   z-index: 4;
-  width: 74px;
-  height: 74px;
+  width: 68px;
+  height: 68px;
+  margin: 10px auto 8px;
+  flex-shrink: 0;
   border-radius: 47% 53% 49% 51% / 52% 48% 52% 48%;
   background: radial-gradient(circle at 35% 30%, #ffffff 0%, #e6dfd4 55%, #cfc5b7 100%);
   box-shadow:

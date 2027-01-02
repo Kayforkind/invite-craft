@@ -3,7 +3,7 @@
   "name": "io.github.Kayforkind/invite-craft",
   "title": "InviteCraft Studio MCP Server",
   "description": "Remote MCP server to design & manage interactive invitations (64 templates, 30 themes, 60 tracks).",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "websiteUrl": "https://navigatorslab.com/invite/",
   "repository": {
     "url": "https://github.com/Kayforkind/invite-craft",

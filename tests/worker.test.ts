@@ -1297,7 +1297,7 @@ describe("Cloudflare Worker API, Server-Side PIN Gates, Per-Event PINs & Forgot-
       remotes: Array<{ type: string; url: string }>;
     };
     expect(srvCard.name).toBe("io.github.Kayforkind/invite-craft");
-    expect(srvCard.version).toBe("2.4.0");
+    expect(srvCard.version).toBe("2.4.1");
     expect(srvCard.description.length).toBeLessThanOrEqual(100);
     expect(srvCard.description.length).toBeLessThanOrEqual(100);
     expect(srvCard.remotes[0]?.type).toBe("streamable-http");
@@ -1393,7 +1393,7 @@ describe("Cloudflare Worker API, Server-Side PIN Gates, Per-Event PINs & Forgot-
     const getMeta = await worker.fetch(new Request("https://navigatorslab.com/invite/mcp"), env);
     expect(getMeta.status).toBe(200);
     const metaJson = (await getMeta.json()) as { version: string; tools: string[] };
-    expect(metaJson.version).toBe("2.4.0");
+    expect(metaJson.version).toBe("2.4.1");
     expect(metaJson.tools.length).toBe(10);
 
     const mcpCall = async (payload: Record<string, unknown>, ip = "12.0.0.2") => {

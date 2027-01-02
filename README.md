@@ -19,7 +19,7 @@
   <a href="https://glama.ai/mcp/connectors/com.navigatorslab/invite-craft-studio"><img alt="InviteCraft Studio MCP connector" src="https://glama.ai/mcp/connectors/com.navigatorslab/invite-craft-studio/badges/score.svg" /></a>
   <a href="https://mcpservers.org/servers/kayforkind/invite-craft"><img alt="Listed on mcpservers.org" src="https://mcpservers.org/badge.svg" height="20" /></a>
   <a href="https://github.com/Kayforkind/invite-craft/actions/workflows/ci.yml"><img alt="InviteCraft CI" src="https://github.com/Kayforkind/invite-craft/actions/workflows/ci.yml/badge.svg" /></a>
-  <a href="https://github.com/Kayforkind/invite-craft/releases/tag/v2.4.0"><img alt="Release v2.4.0" src="https://img.shields.io/badge/Release-v2.4.0-0ea5e9?style=flat-square" /></a>
+  <a href="https://github.com/Kayforkind/invite-craft/releases/tag/v2.4.1"><img alt="Release v2.4.1" src="https://img.shields.io/badge/Release-v2.4.1-0ea5e9?style=flat-square" /></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-334155?style=flat-square" /></a>
 </p>
 

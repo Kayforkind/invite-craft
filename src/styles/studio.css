@@ -137,6 +137,39 @@ body,
   color: var(--nl-ink);
 }
 
+.st-gh-badge.st-profile-pill {
+  border-color: rgba(5, 150, 105, 0.36);
+  color: var(--nl-ink);
+}
+
+@media (max-width: 1360px) {
+  .st-topbar {
+    padding: 8px 14px;
+    gap: 6px 8px;
+  }
+  .st-brand-group {
+    gap: 6px;
+  }
+  .st-gh-badge {
+    padding: 4px 8px;
+    font-size: 0.7rem;
+  }
+  .st-seg-btn {
+    padding: 5px 10px;
+    font-size: 0.74rem;
+  }
+  .st-right-actions {
+    gap: 6px;
+  }
+  .st-publish-btn {
+    padding: 7px 12px;
+    font-size: 0.76rem;
+  }
+  .st-hide-compact {
+    display: none;
+  }
+}
+
 .st-segmented {
   display: inline-flex;
   align-items: center;
@@ -268,7 +301,9 @@ body,
 .st-theme-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 7px;
+  gap: 6px;
+  width: 100%;
+  overflow-x: hidden;
 }
 
 .st-theme-tile {
@@ -278,6 +313,8 @@ body,
   align-items: center;
   gap: 5px;
   padding: 5px;
+  min-width: 0;
+  overflow: hidden;
   border-radius: 12px;
   border: 1.5px solid var(--nl-border);
   background: var(--nl-surface-alt);
@@ -309,6 +346,8 @@ body,
   color: var(--nl-ink);
   text-align: center;
   line-height: 1.15;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 /* Form Fields */
@@ -1084,6 +1123,23 @@ body,
   border-bottom: 1px solid var(--nl-border);
 }
 
+/* Studio Toast Notification (Non-blocking top placement) */
+.st-toast {
+  position: fixed;
+  top: 64px;
+  right: 18px;
+  z-index: 100;
+  max-width: min(380px, calc(100vw - 24px));
+  padding: 9px 14px;
+  border-radius: 11px;
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 600;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.26);
+  pointer-events: none;
+}
+
 /* Mobile-First Creator Bottom Bar (Plate 4 Right Phone) */
 .st-mobile-nav {
   display: none;
@@ -1100,9 +1156,21 @@ body,
     flex-wrap: wrap;
     padding: 8px 12px;
   }
-  .st-gh-badge,
-  .st-device-group {
+  .st-gh-badge:not(.st-profile-pill),
+  .st-device-group,
+  .st-hide-mobile {
     display: none;
+  }
+  .st-gh-badge.st-profile-pill {
+    padding: 4px 8px;
+    font-size: 0.7rem;
+  }
+  .st-toast {
+    top: 56px;
+    right: auto;
+    left: 50%;
+    transform: translateX(-50%);
+    text-align: center;
   }
   .st-workspace {
     grid-template-columns: 1fr;

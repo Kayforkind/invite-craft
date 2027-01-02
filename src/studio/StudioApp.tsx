@@ -658,7 +658,7 @@ export const StudioApp: React.FC = () => {
     setToast(msg);
     window.setTimeout(() => {
       setToast((prev) => (prev === msg ? null : prev));
-    }, 3600);
+    }, 2600);
   };
 
   useEffect(() => {
@@ -1669,7 +1669,9 @@ export const StudioApp: React.FC = () => {
             rel="noopener noreferrer"
           >
             <Github size={13} />
-            <span>Open Source ★</span>
+            <span>
+              <span className="st-hide-compact">Open Source </span>★
+            </span>
           </a>
           <button
             type="button"
@@ -1684,7 +1686,7 @@ export const StudioApp: React.FC = () => {
           {creatorProfile ? (
             <button
               type="button"
-              className="st-gh-badge"
+              className="st-gh-badge st-profile-pill"
               style={{ cursor: "pointer", fontWeight: 700 }}
               onClick={() => setProfileModalOpen(true)}
               title="Open your saved items, preferences & favorite Lyria tracks"
@@ -1710,7 +1712,7 @@ export const StudioApp: React.FC = () => {
           ) : (
             <button
               type="button"
-              className="st-gh-badge"
+              className="st-gh-badge st-profile-pill"
               style={{ cursor: "pointer", fontWeight: 700 }}
               onClick={() => {
                 pendingCreatorActionRef.current = null;
@@ -1720,7 +1722,9 @@ export const StudioApp: React.FC = () => {
               title="Create a free Creator Profile to save templates & preferences across devices"
             >
               <UserPlus size={13} />
-              <span>Create Profile</span>
+              <span>
+                <span className="st-hide-mobile">Create </span>Profile
+              </span>
             </button>
           )}
         </div>
@@ -1741,7 +1745,9 @@ export const StudioApp: React.FC = () => {
             onClick={() => setStudioMode("custom")}
           >
             <Sliders size={14} />
-            All Pages Custom
+            <span>
+              <span className="st-hide-mobile">All Pages </span>Custom
+            </span>
           </button>
         </div>
 
@@ -1885,7 +1891,7 @@ export const StudioApp: React.FC = () => {
                     )
                   )}
                 </div>
-                <div className="st-theme-grid" style={{ maxHeight: "230px", overflowY: "auto", paddingRight: "2px" }}>
+                <div className="st-theme-grid" style={{ maxHeight: "232px", overflowY: "auto", overflowX: "hidden", paddingRight: "2px" }}>
                   {visibleThemes.map((t) => {
                     const active = config.themeId === t.id;
                     return (
@@ -4548,23 +4554,7 @@ export const StudioApp: React.FC = () => {
 
       {/* Subtle Toast Notification */}
       {toast && (
-        <div
-          role="status"
-          style={{
-            position: "fixed",
-            bottom: "24px",
-            left: "50%",
-            transform: "translateX(-50%)",
-            zIndex: 100,
-            padding: "10px 16px",
-            borderRadius: "12px",
-            background: "#0f172a",
-            color: "#ffffff",
-            fontSize: "0.8rem",
-            fontWeight: 600,
-            boxShadow: "0 12px 30px rgba(0,0,0,0.28)",
-          }}
-        >
+        <div role="status" className="st-toast">
           {toast}
         </div>
       )}

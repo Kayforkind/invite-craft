@@ -25,7 +25,7 @@ import { SHOWCASE_EXAMPLES } from "./showcaseCatalog";
 import { clonePreset, THEMES } from "./themes";
 import { encodeConfigToHash } from "./urlCodec";
 
-export const AGENT_API_VERSION = "2.4.0";
+export const AGENT_API_VERSION = "2.4.1";
 
 export function inferTemplateForConfig(config: InviteConfig): {
   id: string;
