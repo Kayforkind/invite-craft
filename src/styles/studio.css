@@ -72,9 +72,10 @@ body,
   top: 0;
   z-index: 60;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
   padding: 10px 18px;
   background: var(--nl-surface);
   border-bottom: 1px solid var(--nl-border);
@@ -84,8 +85,15 @@ body,
 .st-brand-group {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-width: 0;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 1380px) {
+  .st-topbar .st-pill-badge {
+    display: none;
+  }
 }
 
 .st-brand-link {
