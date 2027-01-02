@@ -74,6 +74,34 @@ function createMockEnvWithLedgers(): {
   }> = [];
   const registrations: Array<{ email: string; name: string; role: string; source: string }> = [];
   const telemetry: Array<{ event_type: string; slug: string; user_email: string }> = [];
+  const creatorProfiles = new Map<
+    string,
+    {
+      email: string;
+      name: string;
+      location: string;
+      avatar_color: string;
+      password_hash: string;
+      session_secret: string;
+      preferences_json: string;
+      created_at: string;
+      updated_at: string;
+    }
+  >();
+  const creatorSavedItems: Array<{
+    id: string;
+    owner_email: string;
+    item_type: string;
+    title: string;
+    occasion: string;
+    theme_id: string;
+    slug: string;
+    share_url: string;
+    manage_token: string;
+    config_json: string;
+    created_at: string;
+    updated_at: string;
+  }> = [];
 
   const abuseReports = new Map<string, { slug: string; reason: string; reporter_ip_hash: string }>();
   const rateLimits = new Map<string, { hits: number; window_start: number }>();
@@ -119,6 +147,26 @@ function createMockEnvWithLedgers(): {
           if (sql.includes("FROM guest_photos WHERE id = ?1 AND slug = ?2")) {
             const found = guestPhotos.find(
               (p) => p.id === String(bound[0]) && p.slug === String(bound[1])
+            );
+            return (found ? { ...found } : null) as T | null;
+          }
+          if (sql.includes("FROM creator_profiles WHERE email = ?1")) {
+            const row = creatorProfiles.get(String(bound[0]));
+            return (row ? { ...row } : null) as T | null;
+          }
+          if (sql.includes("COUNT(*) AS total FROM creator_saved_items WHERE owner_email = ?1")) {
+            const email = String(bound[0]);
+            return { total: creatorSavedItems.filter((i) => i.owner_email === email).length } as T;
+          }
+          if (sql.includes("FROM creator_saved_items WHERE owner_email = ?1 AND slug = ?2")) {
+            const found = creatorSavedItems.find(
+              (i) => i.owner_email === String(bound[0]) && i.slug === String(bound[1])
+            );
+            return (found ? { ...found } : null) as T | null;
+          }
+          if (sql.includes("FROM creator_saved_items WHERE id = ?1 AND owner_email = ?2")) {
+            const found = creatorSavedItems.find(
+              (i) => i.id === String(bound[0]) && i.owner_email === String(bound[1])
             );
             return (found ? { ...found } : null) as T | null;
           }
@@ -352,6 +400,100 @@ function createMockEnvWithLedgers(): {
               role: isMcp ? "creator" : String(bound[3]),
               source: isMcp ? "invite-craft-mcp" : String(bound[4]),
             });
+          } else if (sql.includes("INSERT INTO creator_profiles")) {
+            creatorProfiles.set(String(bound[0]), {
+              email: String(bound[0]),
+              name: String(bound[1]),
+              location: String(bound[2]),
+              avatar_color: String(bound[3]),
+              password_hash: String(bound[4]),
+              session_secret: String(bound[5]),
+              preferences_json: String(bound[6]),
+              created_at: String(bound[7]),
+              updated_at: String(bound[7]),
+            });
+          } else if (sql.includes("UPDATE creator_profiles") && sql.includes("preferences_json = ?4")) {
+            const row = creatorProfiles.get(String(bound[5]));
+            if (row) {
+              row.name = String(bound[0]);
+              row.location = String(bound[1]);
+              row.avatar_color = String(bound[2]);
+              row.preferences_json = String(bound[3]);
+              row.updated_at = String(bound[4]);
+            }
+          } else if (sql.includes("UPDATE creator_profiles SET password_hash = ?1, session_secret = ?2")) {
+            const row = creatorProfiles.get(String(bound[3]));
+            if (row) {
+              row.password_hash = String(bound[0]);
+              row.session_secret = String(bound[1]);
+              row.updated_at = String(bound[2]);
+            }
+          } else if (sql.includes("INSERT INTO creator_saved_items")) {
+            const isPub = sql.includes("'published'");
+            if (isPub) {
+              creatorSavedItems.push({
+                id: String(bound[0]),
+                owner_email: String(bound[1]),
+                item_type: "published",
+                title: String(bound[2]),
+                occasion: String(bound[3]),
+                theme_id: String(bound[4]),
+                slug: String(bound[5]),
+                share_url: String(bound[6]),
+                manage_token: String(bound[7]),
+                config_json: String(bound[8]),
+                created_at: String(bound[9]),
+                updated_at: String(bound[9]),
+              });
+            } else {
+              creatorSavedItems.push({
+                id: String(bound[0]),
+                owner_email: String(bound[1]),
+                item_type: "draft",
+                title: String(bound[2]),
+                occasion: String(bound[3]),
+                theme_id: String(bound[4]),
+                slug: "",
+                share_url: "",
+                manage_token: "",
+                config_json: String(bound[5]),
+                created_at: String(bound[6]),
+                updated_at: String(bound[6]),
+              });
+            }
+          } else if (sql.includes("UPDATE creator_saved_items") && sql.includes("item_type = 'published'")) {
+            const row = creatorSavedItems.find(
+              (i) => i.id === String(bound[7]) && i.owner_email === String(bound[8])
+            );
+            if (row) {
+              row.title = String(bound[0]);
+              row.occasion = String(bound[1]);
+              row.theme_id = String(bound[2]);
+              row.share_url = String(bound[3]);
+              if (String(bound[4])) row.manage_token = String(bound[4]);
+              row.config_json = String(bound[5]);
+              row.updated_at = String(bound[6]);
+            }
+          } else if (sql.includes("UPDATE creator_saved_items") && sql.includes("SET title = ?1, occasion = ?2")) {
+            const row = creatorSavedItems.find(
+              (i) => i.id === String(bound[5]) && i.owner_email === String(bound[6])
+            );
+            if (row) {
+              row.title = String(bound[0]);
+              row.occasion = String(bound[1]);
+              row.theme_id = String(bound[2]);
+              row.config_json = String(bound[3]);
+              row.updated_at = String(bound[4]);
+            }
+          } else if (sql.includes("DELETE FROM creator_saved_items WHERE id = ?1 AND owner_email = ?2")) {
+            const idx = creatorSavedItems.findIndex(
+              (i) => i.id === String(bound[0]) && i.owner_email === String(bound[1])
+            );
+            if (idx >= 0) {
+              creatorSavedItems.splice(idx, 1);
+              return { success: true, meta: { changes: 1 } };
+            }
+            return { success: true, meta: { changes: 0 } };
           } else if (sql.includes("INSERT INTO invite_telemetry")) {
             const isAgentPub = sql.includes("'agent_publish'");
             telemetry.push({
@@ -390,6 +532,14 @@ function createMockEnvWithLedgers(): {
               results: guestPhotos.filter(
                 (p) => p.slug === slug && (!onlyVisible || p.status === "visible")
               ) as T[],
+            };
+          }
+          if (sql.includes("FROM creator_saved_items")) {
+            const owner = String(bound[0]);
+            return {
+              results: creatorSavedItems
+                .filter((i) => i.owner_email === owner)
+                .sort((a, b) => b.updated_at.localeCompare(a.updated_at)) as T[],
             };
           }
           return { results: [] as T[] };
@@ -906,7 +1056,7 @@ describe("Cloudflare Worker API, Server-Side PIN Gates, Per-Event PINs & Forgot-
     const galleryRes = await worker.fetch(new Request("https://navigatorslab.com/invite/gallery"), env);
     expect(galleryRes.status).toBe(200);
     const galleryHtml = await galleryRes.text();
-    expect(galleryHtml).toContain("40 Luxury Multi-Faith");
+    expect(galleryHtml).toContain("64 Interactive Invitation Templates");
     expect(galleryHtml).toContain("image/webp");
 
     // 3. Load Published Invite back into Studio (Host Edit-on-Any-Device)
@@ -1147,7 +1297,8 @@ describe("Cloudflare Worker API, Server-Side PIN Gates, Per-Event PINs & Forgot-
       remotes: Array<{ type: string; url: string }>;
     };
     expect(srvCard.name).toBe("io.github.Kayforkind/invite-craft");
-    expect(srvCard.version).toBe("2.3.0");
+    expect(srvCard.version).toBe("2.4.0");
+    expect(srvCard.description.length).toBeLessThanOrEqual(100);
     expect(srvCard.description.length).toBeLessThanOrEqual(100);
     expect(srvCard.remotes[0]?.type).toBe("streamable-http");
 
@@ -1174,14 +1325,28 @@ describe("Cloudflare Worker API, Server-Side PIN Gates, Per-Event PINs & Forgot-
     expect(catRes.status).toBe(200);
     expect(catRes.headers.get("Access-Control-Allow-Origin")).toBe("*");
     const catJson = (await catRes.json()) as {
-      counts: { templates: number; coverTransitions: number; rituals: number; musicTracks: number };
+      counts: { templates: number; themes: number; coverTransitions: number; rituals: number; musicTracks: number };
       templates: Array<{ id: string; ritualType: string; bilingualPresetId: string }>;
     };
-    expect(catJson.counts.templates).toBe(40);
+    expect(catJson.counts.templates).toBe(64);
+    expect(catJson.counts.themes).toBe(30);
     expect(catJson.counts.coverTransitions).toBe(12);
-    expect(catJson.counts.rituals).toBe(17);
-    expect(catJson.counts.musicTracks).toBe(10);
+    expect(catJson.counts.rituals).toBe(19);
+    expect(catJson.counts.musicTracks).toBe(60);
     expect(catJson.templates.some((t) => t.id === "ramadan-iftar-majlis")).toBe(true);
+
+    // 2b. Unfiltered /invite/api/catalog must return all 64 templates (no 40-item slice cap)
+    const fullCatRes = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/api/catalog"),
+      env
+    );
+    expect(fullCatRes.status).toBe(200);
+    const fullCatJson = (await fullCatRes.json()) as {
+      templates: Array<{ id: string }>;
+    };
+    expect(fullCatJson.templates.length).toBe(64);
+    expect(fullCatJson.templates.some((t) => t.id === "anime-watch-party")).toBe(true);
+    expect(fullCatJson.templates.some((t) => t.id === "new-home-moving-announcement")).toBe(true);
 
     // 3. /invite/api/openapi.json
     const oaRes = await worker.fetch(
@@ -1228,7 +1393,7 @@ describe("Cloudflare Worker API, Server-Side PIN Gates, Per-Event PINs & Forgot-
     const getMeta = await worker.fetch(new Request("https://navigatorslab.com/invite/mcp"), env);
     expect(getMeta.status).toBe(200);
     const metaJson = (await getMeta.json()) as { version: string; tools: string[] };
-    expect(metaJson.version).toBe("2.3.0");
+    expect(metaJson.version).toBe("2.4.0");
     expect(metaJson.tools.length).toBe(10);
 
     const mcpCall = async (payload: Record<string, unknown>, ip = "12.0.0.2") => {
@@ -2014,5 +2179,259 @@ describe("Cloudflare Worker API, Server-Side PIN Gates, Per-Event PINs & Forgot-
     expect(
       (await worker.fetch(new Request("https://navigatorslab.com/invite/api/invites/expired-to-scrub"), env)).status
     ).toBe(410);
+  });
+
+  it("supports Creator Profiles, saved preferences, cloud vault items, auto-attach on publish, zero-IDOR enforcement & password session revocation (v2.4.0)", async () => {
+    const { env } = createMockEnvWithLedgers();
+
+    // 1. Signup -> 201 + duplicate email -> 409
+    const signupRes = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/api/profile/signup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "15.0.0.1" },
+        body: JSON.stringify({
+          name: "Amina Creator",
+          email: "amina@example.com",
+          password: "StrongPassword!240",
+          location: "Chicago, USA",
+        }),
+      }),
+      env
+    );
+    expect(signupRes.status).toBe(201);
+    const signupBody = (await signupRes.json()) as {
+      ok: boolean;
+      sessionToken: string;
+      profile: { email: string; name: string; preferences: { defaultThemeId: string } };
+      items: unknown[];
+    };
+    expect(signupBody.ok).toBe(true);
+    expect(signupBody.sessionToken.startsWith("prof1.")).toBe(true);
+    expect(signupBody.profile.email).toBe("amina@example.com");
+
+    expect(
+      (
+        await worker.fetch(
+          new Request("https://navigatorslab.com/invite/api/profile/signup", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "CF-Connecting-IP": "15.0.0.1" },
+            body: JSON.stringify({
+              name: "Duplicate",
+              email: "amina@example.com",
+              password: "AnotherPassword!240",
+            }),
+          }),
+          env
+        )
+      ).status
+    ).toBe(409);
+
+    // 2. Login: invalid password -> 401, unknown email -> 401, valid -> 200
+    expect(
+      (
+        await worker.fetch(
+          new Request("https://navigatorslab.com/invite/api/profile/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "CF-Connecting-IP": "15.0.0.2" },
+            body: JSON.stringify({ email: "amina@example.com", password: "WrongPassword" }),
+          }),
+          env
+        )
+      ).status
+    ).toBe(401);
+
+    expect(
+      (
+        await worker.fetch(
+          new Request("https://navigatorslab.com/invite/api/profile/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "CF-Connecting-IP": "15.0.0.2" },
+            body: JSON.stringify({ email: "nobody@example.com", password: "StrongPassword!240" }),
+          }),
+          env
+        )
+      ).status
+    ).toBe(401);
+
+    const loginRes = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/api/profile/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "15.0.0.2" },
+        body: JSON.stringify({ email: "amina@example.com", password: "StrongPassword!240" }),
+      }),
+      env
+    );
+    expect(loginRes.status).toBe(200);
+    const { sessionToken } = (await loginRes.json()) as { sessionToken: string };
+
+    // 3. Save preferences (Anime theme + Lyria soundtrack + bookmarks + favorites)
+    const prefRes = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/api/profile/preferences", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Profile-Session": sessionToken,
+        },
+        body: JSON.stringify({
+          preferences: {
+            defaultThemeId: "anime-sakura-cel",
+            defaultMusicPreset: "anime-sakura-orchestra",
+            defaultHostSignature: "Hosted by Amina & Crew",
+            favoriteTracks: ["anime-sakura-orchestra", "keynote-minimal-pulse"],
+            bookmarkedTemplates: ["anime-watch-party", "ai-product-launch-keynote"],
+          },
+        }),
+      }),
+      env
+    );
+    expect(prefRes.status).toBe(200);
+    const prefBody = (await prefRes.json()) as {
+      profile: { preferences: { defaultThemeId: string; favoriteTracks: string[]; bookmarkedTemplates: string[] } };
+    };
+    expect(prefBody.profile.preferences.defaultThemeId).toBe("anime-sakura-cel");
+    expect(prefBody.profile.preferences.favoriteTracks).toContain("anime-sakura-orchestra");
+    expect(prefBody.profile.preferences.bookmarkedTemplates).toContain("anime-watch-party");
+
+    // 4. Save cloud draft & auto-attach published invite via X-Profile-Session
+    const animeCfg = clonePreset("anime-sakura-cel");
+    const saveDraftRes = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/api/profile/items", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Profile-Session": sessionToken,
+        },
+        body: JSON.stringify({ itemType: "draft", title: "Spring Anime Draft", config: animeCfg }),
+      }),
+      env
+    );
+    expect(saveDraftRes.status).toBe(201);
+    const savedDraft = (await saveDraftRes.json()) as { item: { id: string; itemType: string } };
+    expect(savedDraft.item.itemType).toBe("draft");
+
+    const pubCfg = clonePreset("founder-obsidian");
+    pubCfg.headline = "Orion Keynote";
+    const pubRes = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/api/invites", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Profile-Session": sessionToken,
+          "CF-Connecting-IP": "15.0.0.3",
+        },
+        body: JSON.stringify({ slug: "orion-keynote-vault", config: pubCfg }),
+      }),
+      env
+    );
+    expect(pubRes.status).toBe(201);
+    const published = (await pubRes.json()) as { slug: string; manageToken: string };
+
+    const meRes = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/api/profile/me", {
+        headers: { "X-Profile-Session": sessionToken },
+      }),
+      env
+    );
+    expect(meRes.status).toBe(200);
+    const meBody = (await meRes.json()) as {
+      items: Array<{ id: string; itemType: string; slug: string; manageToken: string; config: { accessControl: { invitePin: string } } }>;
+    };
+    expect(meBody.items.length).toBe(2);
+    const pubItem = meBody.items.find((i) => i.itemType === "published");
+    expect(pubItem?.slug).toBe(published.slug);
+    expect(pubItem?.manageToken).toBe(published.manageToken);
+    expect(pubItem?.config.accessControl.invitePin).toBe("");
+
+    // 5. Second user zero-IDOR check: cannot attach User 1's slug with forged manageToken (403) and cannot delete User 1's draft (404)
+    const user2Signup = (await (
+      await worker.fetch(
+        new Request("https://navigatorslab.com/invite/api/profile/signup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": "15.0.0.4" },
+          body: JSON.stringify({
+            name: "Other User",
+            email: "other@example.com",
+            password: "OtherPassword!240",
+          }),
+        }),
+        env
+      )
+    ).json()) as { sessionToken: string };
+
+    expect(
+      (
+        await worker.fetch(
+          new Request("https://navigatorslab.com/invite/api/profile/items", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Profile-Session": user2Signup.sessionToken,
+            },
+            body: JSON.stringify({
+              itemType: "published",
+              slug: published.slug,
+              manageToken: "forged-token-attempt",
+              config: pubCfg,
+            }),
+          }),
+          env
+        )
+      ).status
+    ).toBe(403);
+
+    expect(
+      (
+        await worker.fetch(
+          new Request(`https://navigatorslab.com/invite/api/profile/items/${savedDraft.item.id}`, {
+            method: "DELETE",
+            headers: { "X-Profile-Session": user2Signup.sessionToken },
+          }),
+          env
+        )
+      ).status
+    ).toBe(404);
+
+    // 6. Password rotation revokes old X-Profile-Session token immediately
+    const pwRes = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/api/profile/password", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Profile-Session": sessionToken,
+        },
+        body: JSON.stringify({
+          currentPassword: "StrongPassword!240",
+          newPassword: "RotatedPassword!240",
+        }),
+      }),
+      env
+    );
+    expect(pwRes.status).toBe(200);
+    const { sessionToken: freshSession } = (await pwRes.json()) as { sessionToken: string };
+
+    // Old session token is immediately rejected with 401
+    expect(
+      (
+        await worker.fetch(
+          new Request("https://navigatorslab.com/invite/api/profile/me", {
+            headers: { "X-Profile-Session": sessionToken },
+          }),
+          env
+        )
+      ).status
+    ).toBe(401);
+
+    // Fresh session token succeeds & deletes own draft
+    expect(
+      (
+        await worker.fetch(
+          new Request(`https://navigatorslab.com/invite/api/profile/items/${savedDraft.item.id}`, {
+            method: "DELETE",
+            headers: { "X-Profile-Session": freshSession },
+          }),
+          env
+        )
+      ).status
+    ).toBe(200);
   });
 });

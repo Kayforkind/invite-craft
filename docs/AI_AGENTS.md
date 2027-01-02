@@ -13,7 +13,7 @@ InviteCraft Studio ships a built-in **Remote Streamable-HTTP MCP Server**, **`ll
 | `https://mcpservers.org/servers/kayforkind/invite-craft` | Web Directory | Public | Approved `mcpservers.org` directory listing for InviteCraft Studio MCP Server |
 | `https://navigatorslab.com/invite/server.json` | MCP Server Card JSON (`2025-12-11` schema) | Public | Also served at `/.well-known/mcp/server-card.json` |
 | `https://navigatorslab.com/invite/llms.txt` | `text/plain` | Public | Machine-readable AI agent guide & policy |
-| `https://navigatorslab.com/invite/api/catalog` | `application/json` | Public | Live JSON catalog of all 40 templates, 12 covers, 8 formats, 17 rituals, 12 motion styles, 13 bilingual/RTL presets, and 10 Lyria tracks |
+| `https://navigatorslab.com/invite/api/catalog` | `application/json` | Public | Live JSON catalog of all 64 templates, 30 themes, 12 covers, 8 formats, 19 rituals, 14 motion styles, 13 bilingual/RTL presets, and 60 Lyria tracks |
 | `https://navigatorslab.com/invite/api/openapi.json` | OpenAPI `3.1.0` JSON | Public | Drop-in schema for ChatGPT Actions, LangChain, CrewAI & AutoGen |
 
 ---
@@ -59,7 +59,7 @@ Or copy [`skills/invite-craft/SKILL.md`](../skills/invite-craft/SKILL.md) into y
 
 | Tool | Read-Only | Purpose |
 |---|---|---|
-| `list_cultural_catalog` | Yes | Search & filter all 40 templates, 12 covers, 8 formats, 17 rituals, 12 motion styles, 13 bilingual/RTL presets, and 10 Google Lyria tracks (returns `?template=<id>` deep-links). |
+| `list_cultural_catalog` | Yes | Search & filter all 64 templates, 30 themes, 12 covers, 8 formats, 19 rituals, 14 motion styles, 13 bilingual/RTL presets, and 60 Google Lyria tracks (returns `?template=<id>` deep-links). |
 | `create_invite_preview` | Yes | Zero-auth, zero-DB-write interactive preview generator returning an instant `#d=...` link with hashed PINs and matched cultural profile. |
 | `publish_invitation` | No | Publishes a live hosted card at `https://navigatorslab.com/invite/<slug>` with dynamic `1200×630` WebP previews, 10-language localization, PBKDF2 PIN privacy, and RSVP tracking. Requires `creator_email` + `creator_name` for NavigatorsLab attribution. |
 | `update_published_invitation` | No | Patches a live hosted invitation (`headline`, `event_date_iso`, `venue_name`, `venue_address`, `maps_url`, `music_preset`, `ritual_type`, `guest_locale`, `guest_photos_enabled`, `events`, etc.) using `slug` + host `manage_token` while preserving existing photos and PIN hashes. |
@@ -73,7 +73,7 @@ Or copy [`skills/invite-craft/SKILL.md`](../skills/invite-craft/SKILL.md) into y
 ### MCP Resources, Resource Templates & Prompts
 - **Resource `invitecraft://catalog/summary`:** Complete structured JSON catalog.
 - **Resource `invitecraft://guide/how-to-use`:** Concise `llms.txt` operational guide.
-- **Resource Template `invitecraft://templates/{template_id}`:** Full cultural profile, sample events, and direct `?template=<id>` Studio/Gallery links for any of the 40 templates (listed via `resources/templates/list`).
+- **Resource Template `invitecraft://templates/{template_id}`:** Full cultural profile, sample events, and direct `?template=<id>` Studio/Gallery links for any of the 64 templates (listed via `resources/templates/list`).
 - **Prompt `design_cultural_invitation`:** End-to-end guided workflow from host brief -> catalog match -> live preview -> publish -> personalized guest links.
 
 ---

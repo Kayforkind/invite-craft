@@ -187,7 +187,9 @@ function buildArchivalRitualMarkup(config: InviteConfig): {
     rt === "sikh-anand-laavan" ||
     rt === "fiesta-owambe-spark" ||
     rt === "nikah-covenant-seal" ||
-    rt === "bar-bat-torah"
+    rt === "bar-bat-torah" ||
+    rt === "anime-sakura-stamp" ||
+    rt === "announcement-envelope-unseal"
   ) {
     const labelMap: Record<string, { icon: string; cta: string; target: number }> = {
       "orthodox-stefana-crowns": { icon: "♛ ♛", cta: "Unite the Stefana Crowns", target: 3 },
@@ -201,6 +203,8 @@ function buildArchivalRitualMarkup(config: InviteConfig): {
       "fiesta-owambe-spark": { icon: "✦", cta: "Launch Celebration Shower", target: 3 },
       "nikah-covenant-seal": { icon: "بِسْمِ اللَّهِ", cta: "Unseal the Covenant", target: 1 },
       "bar-bat-torah": { icon: "מַזָּל טוֹב", cta: "Unroll the Torah Scroll", target: 2 },
+      "anime-sakura-stamp": { icon: "印", cta: "Stamp the Anime Hanko Seal", target: 1 },
+      "announcement-envelope-unseal": { icon: "✉", cta: "Unseal Announcement Card", target: 1 },
     };
     const meta = labelMap[rt] ?? { icon: "✦", cta: "Unveil Date", target: 3 };
     return {

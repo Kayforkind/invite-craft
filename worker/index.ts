@@ -13,10 +13,17 @@ import {
 import {
   abuseReportSchema,
   blessingSubmissionSchema,
+  creatorPreferencesSchema,
+  DEFAULT_CREATOR_PREFERENCES,
   escapeHtml,
   escapeJsonForHtmlScript,
   hostVerifySchema,
   inviteConfigSchema,
+  profileLoginSchema,
+  profilePasswordChangeSchema,
+  profilePreferencesPatchSchema,
+  profileSaveItemSchema,
+  profileSignupSchema,
   publishInviteSchema,
   resetPinsSchema,
   rsvpHostPatchSchema,
@@ -24,6 +31,9 @@ import {
   sanitizeSlug,
   unlockPinSchema,
   type BlessingRecord,
+  type CreatorPreferences,
+  type CreatorProfilePublic,
+  type CreatorSavedItem,
   type EventItem,
   type GuestPhotoRecord,
   type HostPinOverview,
@@ -113,7 +123,265 @@ const THEME_OG_FALLBACK_PLATE: Record<ThemeId, string> = {
   "botanical-garden": "/showcase/botanical-tea-shower.webp",
   "hacienda-terracotta": "/showcase/quinceanera-hacienda-gala.webp",
   "midnight-deco": "/showcase/midnight-nyc-gala.webp",
+  "anime-sakura-cel": "/showcase/anime-sakura-meadow.webp",
+  "shonen-cyber-neon": "/showcase/cyber-tokyo-rooftop.webp",
+  "shoujo-starlight": "/showcase/shoujo-starlight-rooftop.webp",
+  "manga-ink-vermilion": "/showcase/manga-ink-atelier.webp",
+  "swiss-editorial": "/showcase/swiss-design-atelier.webp",
+  "founder-obsidian": "/showcase/keynote-obsidian-stage.webp",
+  "boardroom-frost": "/showcase/boardroom-skyline-glass.webp",
+  "hackathon-matrix": "/showcase/hackathon-warroom-loft.webp",
+  "academic-oxford": "/showcase/oxford-library-folio.webp",
+  "lofi-matcha-cafe": "/showcase/matcha-book-club-cafe.webp",
+  "amalfi-citrus": "/showcase/amalfi-lemon-pergola.webp",
+  "synthwave-arcade": "/showcase/retro-arcade-lan.webp",
+  "varsity-stadium": "/showcase/stadium-watch-party.webp",
+  "velvet-speakeasy": "/showcase/founder-fireside-library.webp",
+  "autumn-harvest": "/showcase/friendsgiving-harvest-table.webp",
+  "pastel-cloud-nursery": "/showcase/pastel-nursery-cradle.webp",
+  "nordic-birch": "/showcase/new-home-front-door.webp",
+  "watercolor-storybook": "/showcase/watercolor-engagement-cliff.webp",
+  "desert-terracotta": "/showcase/loft-housewarming-terrace.webp",
+  "tropical-sunset-cove": "/showcase/sunrise-run-club-pier.webp",
 };
+
+interface CreatorProfileRow {
+  email: string;
+  name: string;
+  location: string;
+  avatar_color: string;
+  password_hash: string;
+  session_secret: string;
+  preferences_json: string;
+  created_at: string;
+  updated_at: string;
+}
+
+interface CreatorSavedItemRow {
+  id: string;
+  owner_email: string;
+  item_type: string;
+  title: string;
+  occasion: string;
+  theme_id: string;
+  slug: string;
+  share_url: string;
+  manage_token: string;
+  config_json: string;
+  created_at: string;
+  updated_at: string;
+}
+
+const PROFILE_SESSION_TTL_SEC = 30 * 86400; // 30 days
+const MAX_SAVED_ITEMS_PER_PROFILE = 100;
+const DUMMY_PBKDF2_HASH =
+  "pbkdf2_v1$50000$00112233445566778899aabbccddeeff$00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+
+function encodeBase64UrlUtf8(input: string): string {
+  const bytes = new TextEncoder().encode(input);
+  let binary = "";
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+function decodeBase64UrlUtf8(encoded: string): string | null {
+  try {
+    const padded = encoded.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (encoded.length % 4)) % 4);
+    const binary = atob(padded);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
+async function signProfileSessionHmac(email: string, expSec: number, sessionSecret: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(`ic_profile_v1:${sessionSecret}`),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sig = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(`prof1:${email}:${expSec}`)
+  );
+  return Array.from(new Uint8Array(sig))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function createProfileSessionToken(
+  email: string,
+  sessionSecret: string,
+  ttlSec = PROFILE_SESSION_TTL_SEC
+): Promise<string> {
+  const expSec = Math.floor(Date.now() / 1000) + ttlSec;
+  const sig = await signProfileSessionHmac(email, expSec, sessionSecret);
+  return `prof1.${encodeBase64UrlUtf8(email)}.${expSec}.${sig}`;
+}
+
+async function authenticateProfileRequest(
+  request: Request,
+  db: D1Database
+): Promise<CreatorProfileRow | null> {
+  const raw = (request.headers.get("X-Profile-Session") || "").trim();
+  if (!raw) return null;
+  const parts = raw.split(".");
+  if (parts.length !== 4 || parts[0] !== "prof1") return null;
+  const [, emailB64, expStr, suppliedSig] = parts;
+  if (!emailB64 || !expStr || !suppliedSig || !/^\d+$/.test(expStr)) return null;
+  const expSec = Number.parseInt(expStr, 10);
+  if (!Number.isFinite(expSec) || expSec <= Math.floor(Date.now() / 1000)) return null;
+  const email = decodeBase64UrlUtf8(emailB64);
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return null;
+
+  const row = await db
+    .prepare(
+      `SELECT email, name, location, avatar_color, password_hash, session_secret, preferences_json, created_at, updated_at
+       FROM creator_profiles WHERE email = ?1`
+    )
+    .bind(email.toLowerCase())
+    .first<CreatorProfileRow>();
+  if (!row || !row.session_secret) return null;
+
+  const expectedSig = await signProfileSessionHmac(row.email, expSec, row.session_secret);
+  if (!timingSafeEqualStr(suppliedSig, expectedSig)) return null;
+  return row;
+}
+
+function parseCreatorPreferences(rawJson: string): CreatorPreferences {
+  try {
+    const parsed = creatorPreferencesSchema.safeParse(JSON.parse(rawJson || "{}"));
+    return parsed.success ? parsed.data : { ...DEFAULT_CREATOR_PREFERENCES };
+  } catch {
+    return { ...DEFAULT_CREATOR_PREFERENCES };
+  }
+}
+
+function toPublicCreatorProfile(row: CreatorProfileRow): CreatorProfilePublic {
+  return {
+    email: row.email,
+    name: row.name,
+    location: row.location || "",
+    avatarColor: row.avatar_color || "#2563EB",
+    preferences: parseCreatorPreferences(row.preferences_json),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function stripPlaintextPinsForVault(cfg: InviteConfig, itemType: "draft" | "published"): InviteConfig {
+  if (itemType === "draft") return cfg;
+  return {
+    ...cfg,
+    accessControl: {
+      ...cfg.accessControl,
+      invitePin: "",
+      recoveryPassphrase: "",
+    },
+    events: cfg.events.map((ev) => ({ ...ev, pin: "" })),
+  };
+}
+
+async function listProfileSavedItems(db: D1Database, ownerEmail: string): Promise<CreatorSavedItem[]> {
+  const res = await db
+    .prepare(
+      `SELECT id, owner_email, item_type, title, occasion, theme_id, slug, share_url, manage_token, config_json, created_at, updated_at
+       FROM creator_saved_items
+       WHERE owner_email = ?1
+       ORDER BY updated_at DESC
+       LIMIT ?2`
+    )
+    .bind(ownerEmail, MAX_SAVED_ITEMS_PER_PROFILE)
+    .all<CreatorSavedItemRow>();
+
+  const out: CreatorSavedItem[] = [];
+  for (const row of res.results ?? []) {
+    try {
+      const parsedCfg = inviteConfigSchema.safeParse(JSON.parse(row.config_json));
+      if (!parsedCfg.success) continue;
+      out.push({
+        id: row.id,
+        itemType: row.item_type === "published" ? "published" : "draft",
+        title: row.title,
+        occasion: row.occasion,
+        themeId: parsedCfg.data.themeId,
+        slug: row.slug || "",
+        shareUrl: row.share_url || "",
+        manageToken: row.manage_token || "",
+        config: parsedCfg.data,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      });
+    } catch {
+      // skip corrupt row
+    }
+  }
+  return out;
+}
+
+async function upsertPublishedInviteInProfileVault(
+  db: D1Database,
+  ownerEmail: string,
+  slug: string,
+  shareUrl: string,
+  manageToken: string,
+  sanitizedConfig: InviteConfig
+): Promise<void> {
+  const now = new Date().toISOString();
+  const safeCfg = stripPlaintextPinsForVault(sanitizedConfig, "published");
+  const existing = await db
+    .prepare("SELECT id FROM creator_saved_items WHERE owner_email = ?1 AND slug = ?2")
+    .bind(ownerEmail, slug)
+    .first<{ id: string }>();
+
+  if (existing?.id) {
+    await db
+      .prepare(
+        `UPDATE creator_saved_items
+         SET item_type = 'published', title = ?1, occasion = ?2, theme_id = ?3,
+             share_url = ?4, manage_token = CASE WHEN ?5 != '' THEN ?5 ELSE manage_token END,
+             config_json = ?6, updated_at = ?7
+         WHERE id = ?8 AND owner_email = ?9`
+      )
+      .bind(
+        safeCfg.headline,
+        safeCfg.occasion,
+        safeCfg.themeId,
+        shareUrl,
+        manageToken,
+        JSON.stringify(safeCfg),
+        now,
+        existing.id,
+        ownerEmail
+      )
+      .run();
+    return;
+  }
+
+  await db
+    .prepare(
+      `INSERT INTO creator_saved_items (id, owner_email, item_type, title, occasion, theme_id, slug, share_url, manage_token, config_json, created_at, updated_at)
+       VALUES (?1, ?2, 'published', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)`
+    )
+    .bind(
+      crypto.randomUUID(),
+      ownerEmail,
+      safeCfg.headline,
+      safeCfg.occasion,
+      safeCfg.themeId,
+      slug,
+      shareUrl,
+      manageToken,
+      JSON.stringify(safeCfg),
+      now
+    )
+    .run();
+}
 
 const CSP_POLICY = [
   "default-src 'self'",
@@ -368,7 +636,7 @@ function buildArchivedHtml(slug: string, title: string): string {
 <div class="box">
   <h1>${escapeHtml(title || "Celebration")} — Archived</h1>
   <p>This celebration has concluded and <code>/invite/${escapeHtml(slug)}</code> has been automatically archived to protect the hosts' venue &amp; guest privacy.</p>
-  <a href="/invite/gallery">Explore 40 Luxury Examples →</a>
+  <a href="/invite/gallery">Explore 64 Interactive Templates →</a>
 </div>
 </body>
 </html>`;
@@ -755,7 +1023,7 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
     const category = reqUrl.searchParams.get("category") ?? undefined;
     const query = reqUrl.searchParams.get("q") ?? undefined;
     const rawLimit = reqUrl.searchParams.get("limit");
-    const limit = rawLimit && /^\d{1,2}$/.test(rawLimit) ? Number.parseInt(rawLimit, 10) : 40;
+    const limit = rawLimit && /^\d{1,3}$/.test(rawLimit) ? Math.min(100, Number.parseInt(rawLimit, 10)) : 64;
     const baseUrl = getBaseShareOrigin(request, env);
     return jsonResponse(buildAgentCatalogPayload(baseUrl, { category, query, limit }), 200, {
       "Cache-Control": "public, max-age=300",
@@ -849,6 +1117,438 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
       .catch(() => undefined);
 
     return jsonResponse({ ok: true, email, name, role }, 201);
+  }
+
+  // =========================================================================
+  // 1d. Creator Profiles, Saved Preferences & Cloud Saved Items Vault (v2.4.0)
+  // =========================================================================
+  if (apiPath === "/api/profile/signup" && method === "POST") {
+    const allowed = await checkRateLimit(env.INVITES_DB, "profile_signup", getClientIp(request), 15);
+    if (!allowed) {
+      return jsonResponse({ error: "Too many account signup attempts. Please try again later." }, 429);
+    }
+    let rawBody: unknown;
+    try {
+      rawBody = await request.json();
+    } catch {
+      return jsonResponse({ error: "Malformed JSON body." }, 400);
+    }
+    const parsed = profileSignupSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      const firstErr = parsed.error.issues[0]?.message || "Please check your profile details.";
+      return jsonResponse({ error: firstErr }, 400);
+    }
+
+    const email = parsed.data.email.toLowerCase();
+    const existing = await env.INVITES_DB.prepare("SELECT email FROM creator_profiles WHERE email = ?1")
+      .bind(email)
+      .first<{ email: string }>();
+    if (existing?.email) {
+      return jsonResponse(
+        { error: "An account with this email already exists — please sign in instead." },
+        409
+      );
+    }
+
+    const passwordHash = await hashSecretPbkdf2(parsed.data.password, false);
+    const sessionSecret = randomBase64Url(32);
+    const prefs = creatorPreferencesSchema.parse({
+      ...DEFAULT_CREATOR_PREFERENCES,
+      ...(parsed.data.preferences ?? {}),
+    });
+    const now = new Date().toISOString();
+
+    await env.INVITES_DB.prepare(
+      `INSERT INTO creator_profiles (email, name, location, avatar_color, password_hash, session_secret, preferences_json, created_at, updated_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)`
+    )
+      .bind(
+        email,
+        parsed.data.name,
+        parsed.data.location,
+        parsed.data.avatarColor,
+        passwordHash,
+        sessionSecret,
+        JSON.stringify(prefs),
+        now
+      )
+      .run();
+
+    // Also mirror creator signup into invite_registrations ledger
+    const country = request.headers.get("CF-IPCountry") || "";
+    await env.INVITES_DB.prepare(
+      `INSERT INTO invite_registrations (email, name, location, role, source, visitor_id, country, created_at, updated_at)
+       VALUES (?1, ?2, ?3, 'creator', ?4, ?5, ?6, ?7, ?7)
+       ON CONFLICT(email) DO UPDATE SET name = ?2, location = ?3, role = 'creator', updated_at = ?7`
+    )
+      .bind(
+        email,
+        parsed.data.name,
+        parsed.data.location,
+        String(parsed.data.source || "invite-craft-profile").slice(0, 48),
+        String(parsed.data.vid || "").slice(0, 48),
+        country,
+        now
+      )
+      .run()
+      .catch(() => undefined);
+
+    const sessionToken = await createProfileSessionToken(email, sessionSecret);
+    const profile: CreatorProfilePublic = {
+      email,
+      name: parsed.data.name,
+      location: parsed.data.location,
+      avatarColor: parsed.data.avatarColor,
+      preferences: prefs,
+      createdAt: now,
+      updatedAt: now,
+    };
+    return jsonResponse({ ok: true, sessionToken, profile, items: [] }, 201);
+  }
+
+  if (apiPath === "/api/profile/login" && method === "POST") {
+    const allowed = await checkRateLimit(
+      env.INVITES_DB,
+      "profile_login",
+      getClientIp(request),
+      20,
+      PIN_RATE_WINDOW_SEC
+    );
+    if (!allowed) {
+      return jsonResponse({ error: "Too many sign-in attempts. Please wait 15 minutes." }, 429);
+    }
+    let rawBody: unknown;
+    try {
+      rawBody = await request.json();
+    } catch {
+      return jsonResponse({ error: "Malformed JSON body." }, 400);
+    }
+    const parsed = profileLoginSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return jsonResponse({ error: "Please enter a valid email and password." }, 400);
+    }
+
+    const email = parsed.data.email.toLowerCase();
+    const row = await env.INVITES_DB.prepare(
+      `SELECT email, name, location, avatar_color, password_hash, session_secret, preferences_json, created_at, updated_at
+       FROM creator_profiles WHERE email = ?1`
+    )
+      .bind(email)
+      .first<CreatorProfileRow>();
+
+    if (!row) {
+      // Constant-time anti-enumeration dummy PBKDF2 work
+      await verifySecretPbkdf2(parsed.data.password, DUMMY_PBKDF2_HASH, false);
+      return jsonResponse({ error: "Invalid email or password." }, 401);
+    }
+
+    const valid = await verifySecretPbkdf2(parsed.data.password, row.password_hash, false);
+    if (!valid) {
+      logSecurityEvent("profile_login_rejected", { emailHash: (await sha256Hex(email)).slice(0, 12) });
+      return jsonResponse({ error: "Invalid email or password." }, 401);
+    }
+
+    const sessionToken = await createProfileSessionToken(row.email, row.session_secret);
+    const items = await listProfileSavedItems(env.INVITES_DB, row.email);
+    return jsonResponse({
+      ok: true,
+      sessionToken,
+      profile: toPublicCreatorProfile(row),
+      items,
+    });
+  }
+
+  if (apiPath === "/api/profile/me" && method === "GET") {
+    const profileRow = await authenticateProfileRequest(request, env.INVITES_DB);
+    if (!profileRow) {
+      return jsonResponse({ error: "Please sign in to access your profile." }, 401);
+    }
+    const items = await listProfileSavedItems(env.INVITES_DB, profileRow.email);
+    return jsonResponse({
+      ok: true,
+      profile: toPublicCreatorProfile(profileRow),
+      items,
+    });
+  }
+
+  if (apiPath === "/api/profile/preferences" && method === "PUT") {
+    const profileRow = await authenticateProfileRequest(request, env.INVITES_DB);
+    if (!profileRow) {
+      return jsonResponse({ error: "Please sign in to update profile preferences." }, 401);
+    }
+    let rawBody: unknown;
+    try {
+      rawBody = await request.json();
+    } catch {
+      return jsonResponse({ error: "Malformed JSON body." }, 400);
+    }
+    const parsed = profilePreferencesPatchSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return jsonResponse({ error: "Invalid profile preferences payload." }, 400);
+    }
+
+    const currentPrefs = parseCreatorPreferences(profileRow.preferences_json);
+    const mergedPrefs = creatorPreferencesSchema.parse({
+      ...currentPrefs,
+      ...(parsed.data.preferences ?? {}),
+    });
+    const nextName = parsed.data.name ?? profileRow.name;
+    const nextLocation = parsed.data.location ?? profileRow.location;
+    const nextColor = parsed.data.avatarColor ?? profileRow.avatar_color;
+    const now = new Date().toISOString();
+
+    await env.INVITES_DB.prepare(
+      `UPDATE creator_profiles
+       SET name = ?1, location = ?2, avatar_color = ?3, preferences_json = ?4, updated_at = ?5
+       WHERE email = ?6`
+    )
+      .bind(nextName, nextLocation, nextColor, JSON.stringify(mergedPrefs), now, profileRow.email)
+      .run();
+
+    return jsonResponse({
+      ok: true,
+      profile: {
+        email: profileRow.email,
+        name: nextName,
+        location: nextLocation,
+        avatarColor: nextColor,
+        preferences: mergedPrefs,
+        createdAt: profileRow.created_at,
+        updatedAt: now,
+      } satisfies CreatorProfilePublic,
+    });
+  }
+
+  if (apiPath === "/api/profile/password" && method === "POST") {
+    const profileRow = await authenticateProfileRequest(request, env.INVITES_DB);
+    if (!profileRow) {
+      return jsonResponse({ error: "Please sign in first." }, 401);
+    }
+    let rawBody: unknown;
+    try {
+      rawBody = await request.json();
+    } catch {
+      return jsonResponse({ error: "Malformed JSON body." }, 400);
+    }
+    const parsed = profilePasswordChangeSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return jsonResponse({ error: parsed.error.issues[0]?.message || "Invalid password input." }, 400);
+    }
+
+    const okCurrent = await verifySecretPbkdf2(
+      parsed.data.currentPassword,
+      profileRow.password_hash,
+      false
+    );
+    if (!okCurrent) {
+      return jsonResponse({ error: "Current password is incorrect." }, 403);
+    }
+
+    const nextHash = await hashSecretPbkdf2(parsed.data.newPassword, false);
+    const nextSessionSecret = randomBase64Url(32);
+    const now = new Date().toISOString();
+
+    await env.INVITES_DB.prepare(
+      `UPDATE creator_profiles SET password_hash = ?1, session_secret = ?2, updated_at = ?3 WHERE email = ?4`
+    )
+      .bind(nextHash, nextSessionSecret, now, profileRow.email)
+      .run();
+
+    const sessionToken = await createProfileSessionToken(profileRow.email, nextSessionSecret);
+    return jsonResponse({
+      ok: true,
+      sessionToken,
+      message: "Password updated and prior sessions revoked.",
+    });
+  }
+
+  if (apiPath === "/api/profile/items" && method === "POST") {
+    const profileRow = await authenticateProfileRequest(request, env.INVITES_DB);
+    if (!profileRow) {
+      return jsonResponse({ error: "Please sign in to save items to your profile." }, 401);
+    }
+    const rawText = await request.text();
+    if (rawText.length > MAX_CONFIG_BYTES) {
+      return jsonResponse({ error: "Saved invitation payload is too large." }, 413);
+    }
+    let rawBody: unknown;
+    try {
+      rawBody = JSON.parse(rawText);
+    } catch {
+      return jsonResponse({ error: "Malformed JSON body." }, 400);
+    }
+    const parsed = profileSaveItemSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return jsonResponse({ error: "Invalid saved item payload." }, 400);
+    }
+
+    const { itemType, config, slug, shareUrl, manageToken } = parsed.data;
+    const audit = auditInviteContent(config, slug || undefined);
+    if (!audit.ok) {
+      return jsonResponse(
+        { error: "Blocked by InviteCraft Safety Filter.", reasons: audit.reasons },
+        400
+      );
+    }
+
+    const now = new Date().toISOString();
+    const itemTitle = (parsed.data.title || config.headline || "Untitled Invitation").slice(0, 90);
+
+    // Zero-IDOR Ownership Verification when attaching a published invite
+    if (itemType === "published") {
+      if (!slug || !manageToken) {
+        return jsonResponse({ error: "Published vault items require slug and host manageToken." }, 400);
+      }
+      const inviteRow = await fetchInviteRow(env.INVITES_DB, slug);
+      if (!inviteRow) {
+        return jsonResponse({ error: "Published invitation not found." }, 404);
+      }
+      const suppliedHash = await sha256Hex(manageToken);
+      if (!timingSafeEqualStr(suppliedHash, inviteRow.manage_token_hash)) {
+        logSecurityEvent("profile_vault_idor_blocked", { slug });
+        return jsonResponse({ error: "Invalid host management token for this invitation." }, 403);
+      }
+      const safeCfg = stripPlaintextPinsForVault(config, "published");
+      const effectiveUrl = shareUrl || `${getBaseShareOrigin(request, env)}/${slug}`;
+      await upsertPublishedInviteInProfileVault(
+        env.INVITES_DB,
+        profileRow.email,
+        slug,
+        effectiveUrl,
+        manageToken,
+        safeCfg
+      );
+      const saved = await env.INVITES_DB.prepare(
+        "SELECT id, created_at, updated_at FROM creator_saved_items WHERE owner_email = ?1 AND slug = ?2"
+      )
+        .bind(profileRow.email, slug)
+        .first<{ id: string; created_at: string; updated_at: string }>();
+
+      const item: CreatorSavedItem = {
+        id: saved?.id ?? crypto.randomUUID(),
+        itemType: "published",
+        title: itemTitle,
+        occasion: safeCfg.occasion,
+        themeId: safeCfg.themeId,
+        slug,
+        shareUrl: effectiveUrl,
+        manageToken,
+        config: safeCfg,
+        createdAt: saved?.created_at ?? now,
+        updatedAt: saved?.updated_at ?? now,
+      };
+      return jsonResponse({ ok: true, item }, 200);
+    }
+
+    // Save or update a cloud Draft (strictly scoped to owner_email)
+    if (parsed.data.id) {
+      const existingDraft = await env.INVITES_DB.prepare(
+        "SELECT id, created_at FROM creator_saved_items WHERE id = ?1 AND owner_email = ?2 AND item_type = 'draft'"
+      )
+        .bind(parsed.data.id, profileRow.email)
+        .first<{ id: string; created_at: string }>();
+      if (!existingDraft) {
+        return jsonResponse({ error: "Saved draft not found in your profile." }, 404);
+      }
+      await env.INVITES_DB.prepare(
+        `UPDATE creator_saved_items
+         SET title = ?1, occasion = ?2, theme_id = ?3, config_json = ?4, updated_at = ?5
+         WHERE id = ?6 AND owner_email = ?7`
+      )
+        .bind(
+          itemTitle,
+          config.occasion,
+          config.themeId,
+          JSON.stringify(config),
+          now,
+          existingDraft.id,
+          profileRow.email
+        )
+        .run();
+      return jsonResponse({
+        ok: true,
+        item: {
+          id: existingDraft.id,
+          itemType: "draft",
+          title: itemTitle,
+          occasion: config.occasion,
+          themeId: config.themeId,
+          slug: "",
+          shareUrl: "",
+          manageToken: "",
+          config,
+          createdAt: existingDraft.created_at,
+          updatedAt: now,
+        } satisfies CreatorSavedItem,
+      });
+    }
+
+    const countRow = await env.INVITES_DB.prepare(
+      "SELECT COUNT(*) AS total FROM creator_saved_items WHERE owner_email = ?1"
+    )
+      .bind(profileRow.email)
+      .first<{ total: number }>();
+    if (Number(countRow?.total ?? 0) >= MAX_SAVED_ITEMS_PER_PROFILE) {
+      return jsonResponse(
+        { error: `Profile vault limit (${MAX_SAVED_ITEMS_PER_PROFILE} items) reached. Delete an old draft first.` },
+        400
+      );
+    }
+
+    const newId = crypto.randomUUID();
+    await env.INVITES_DB.prepare(
+      `INSERT INTO creator_saved_items (id, owner_email, item_type, title, occasion, theme_id, slug, share_url, manage_token, config_json, created_at, updated_at)
+       VALUES (?1, ?2, 'draft', ?3, ?4, ?5, '', '', '', ?6, ?7, ?7)`
+    )
+      .bind(
+        newId,
+        profileRow.email,
+        itemTitle,
+        config.occasion,
+        config.themeId,
+        JSON.stringify(config),
+        now
+      )
+      .run();
+
+    return jsonResponse(
+      {
+        ok: true,
+        item: {
+          id: newId,
+          itemType: "draft",
+          title: itemTitle,
+          occasion: config.occasion,
+          themeId: config.themeId,
+          slug: "",
+          shareUrl: "",
+          manageToken: "",
+          config,
+          createdAt: now,
+          updatedAt: now,
+        } satisfies CreatorSavedItem,
+      },
+      201
+    );
+  }
+
+  const profileItemDelMatch = /^\/api\/profile\/items\/([a-zA-Z0-9-]{6,64})$/.exec(apiPath);
+  if (profileItemDelMatch?.[1] && method === "DELETE") {
+    const profileRow = await authenticateProfileRequest(request, env.INVITES_DB);
+    if (!profileRow) {
+      return jsonResponse({ error: "Please sign in to delete saved items." }, 401);
+    }
+    const itemId = profileItemDelMatch[1];
+    const delRes = await env.INVITES_DB.prepare(
+      "DELETE FROM creator_saved_items WHERE id = ?1 AND owner_email = ?2"
+    )
+      .bind(itemId, profileRow.email)
+      .run();
+    const deleted = Number(delRes.meta?.changes ?? 0) > 0;
+    if (!deleted) {
+      return jsonResponse({ error: "Saved item not found in your profile." }, 404);
+    }
+    return jsonResponse({ ok: true, deleted: true, id: itemId });
   }
 
   // 2. Upload EXIF-stripped WebP photo to R2
@@ -1059,6 +1759,18 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
       .run();
 
     const shareUrl = `${getBaseShareOrigin(request, env)}/${slug}`;
+    // Auto-save published invite into signed-in creator's cloud vault if X-Profile-Session is provided
+    const authedProfile = await authenticateProfileRequest(request, env.INVITES_DB).catch(() => null);
+    if (authedProfile) {
+      await upsertPublishedInviteInProfileVault(
+        env.INVITES_DB,
+        authedProfile.email,
+        slug,
+        shareUrl,
+        manageToken,
+        prepared.sanitizedConfig
+      ).catch(() => undefined);
+    }
     return jsonResponse(
       {
         slug,
@@ -1826,9 +2538,22 @@ async function handleApi(request: Request, env: Env, apiPath: string, mountPrefi
         )
         .run();
 
+      const updatedShareUrl = `${getBaseShareOrigin(request, env)}/${slug}`;
+      const authedProfile = await authenticateProfileRequest(request, env.INVITES_DB).catch(() => null);
+      if (authedProfile) {
+        await upsertPublishedInviteInProfileVault(
+          env.INVITES_DB,
+          authedProfile.email,
+          slug,
+          updatedShareUrl,
+          token,
+          prepared.sanitizedConfig
+        ).catch(() => undefined);
+      }
+
       return jsonResponse({
         slug,
-        shareUrl: `${getBaseShareOrigin(request, env)}/${slug}`,
+        shareUrl: updatedShareUrl,
         invitePinEnabled: Boolean(prepared.invitePinEnabled),
         expiresAt,
         updatedAt: now,
@@ -2764,6 +3489,34 @@ const GALLERY_CATEGORY_SEO: Record<
     image: "/showcase/conference-charity-gallery.webp",
     canonicalParam: "Arts, Honors & Tributes",
   },
+  "anime & pop culture": {
+    title: "Anime Watch Party, Cosplay Matsuri, Retro Arcade & Manga Invitations · InviteCraft",
+    description:
+      "Hand-painted Studio Sakura, Neo-Tokyo cyber neon, sumi-ink manga hanko stamp & retro synthwave LAN invitations with 10 anime Google Lyria soundtracks.",
+    image: "/showcase/anime-sakura-meadow.webp",
+    canonicalParam: "Anime & Pop Culture",
+  },
+  "modern meetings & tech": {
+    title: "Modern Meeting, Product Launch Keynote, Founder Dinner & Hackathon Invitations · InviteCraft",
+    description:
+      "Sleek obsidian keynotes, executive boardroom briefings, Swiss design critiques, 48-hour AI hackathons & global town halls with QR passes & calendar sync.",
+    image: "/showcase/keynote-obsidian-stage.webp",
+    canonicalParam: "Modern Meetings & Tech",
+  },
+  "social & get-togethers": {
+    title: "Housewarming, Book Club, Friendsgiving, Watch Party & Supper Club Invitations · InviteCraft",
+    description:
+      "Modern get-together invitations for loft housewarmings, ceremonial matcha book clubs, championship watch parties, Amalfi supper clubs & sunrise run clubs.",
+    image: "/showcase/loft-housewarming-terrace.webp",
+    canonicalParam: "Social & Get-Togethers",
+  },
+  "announcements & launches": {
+    title: "Digital Announcements — New Home, Birth, Engagement Save-the-Date & Startup Launch · InviteCraft",
+    description:
+      "Interactive announcement cards for moving news, baby arrivals, engagement Save-the-Dates, startup seed launches, doctoral defenses & indie game reveals.",
+    image: "/showcase/new-home-front-door.webp",
+    canonicalParam: "Announcements & Launches",
+  },
 };
 
 function buildSitemapXml(baseUrl: string): string {
@@ -2793,7 +3546,7 @@ function buildMcpServerCardJson(baseUrl: string): Record<string, unknown> {
     name: "io.github.Kayforkind/invite-craft",
     title: "InviteCraft Studio MCP Server",
     description:
-      "Create, preview, publish & manage multi-faith interactive invitations & QR RSVPs (40 themes).",
+      "Remote MCP server to design & manage interactive invitations (64 templates, 30 themes, 60 tracks).",
     version: AGENT_API_VERSION,
     websiteUrl: `${clean}/`,
     repository: {
@@ -2869,10 +3622,10 @@ async function serveAssetWithOptionalSsr(
       );
     const pageTitle =
       matchedSeo?.title ??
-      "Explore 40 Luxury Multi-Faith & Global Invitation Examples · InviteCraft";
+      "Explore 64 Interactive Invitation Templates (Multi-Faith, Anime, Meetings & Announcements) · InviteCraft";
     const pageDesc =
       matchedSeo?.description ??
-      "Preview 40 interactive Christian, Jewish, Islamic, Hindu, Sikh, Buddhist, Persian, and global luxury invitations with 17 cultural rituals, Google Lyria soundtracks, PIN locks & live Google Maps.";
+      "Preview 64 interactive invitations across 12 categories (multi-faith, anime, modern meetings, social get-togethers & announcements) with 30 signature themes, 19 interactive rituals, 60 Google Lyria soundtracks, Creator Profiles Vault & PIN locks.";
     const galleryOgImg = `${url.origin}${mountPrefix}${matchedSeo?.image ?? "/showcase/christian-cathedral-wedding.webp"}`;
     const canonicalUrl = matchedSeo
       ? `${url.origin}${mountPrefix}/gallery?category=${encodeURIComponent(matchedSeo.canonicalParam)}`
@@ -2907,23 +3660,23 @@ async function serveAssetWithOptionalSsr(
       url: studioUrl,
       offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
       description:
-        "Open-source interactive multi-faith & global digital invitation studio with 40 cultural templates, 17 hands-on rituals, 12 cover animations, 10 Google Lyria soundtracks, per-event PIN privacy, and Remote MCP Server.",
+        "Open-source interactive digital invitation studio with 64 templates across 12 categories (multi-faith, anime, modern meetings, social & announcements), 30 themes, 19 hands-on rituals, 12 cover animations, 60 Google Lyria soundtracks, Creator Profiles Vault, per-event PIN privacy, and 10-tool Remote MCP Server.",
     });
     const studioTags = [
-      `<title>InviteCraft Studio — 40 Interactive Multi-Faith &amp; Global Digital Invitations · NavigatorsLab</title>`,
-      `<meta name="description" content="Create interactive multi-faith & global digital invitations with 40 cultural templates, 17 hands-on rituals, 12 cover animations, Google Lyria music, PIN privacy & live RSVPs — free on NavigatorsLab." />`,
+      `<title>InviteCraft Studio — 64 Interactive Digital Invitations &amp; 30 Themes · NavigatorsLab</title>`,
+      `<meta name="description" content="Create interactive digital invitations with 64 templates (multi-faith, anime, modern meetings, social &amp; announcements), 30 signature themes, 19 hands-on rituals, 60 Google Lyria soundtracks, Creator Profiles Vault, PIN privacy &amp; live RSVPs — free on NavigatorsLab." />`,
       `<link rel="canonical" href="${escapeHtml(studioUrl)}" />`,
       `<meta property="og:type" content="website" />`,
       `<meta property="og:url" content="${escapeHtml(studioUrl)}" />`,
-      `<meta property="og:title" content="InviteCraft Studio — 40 Interactive Cultural Digital Invitations" />`,
-      `<meta property="og:description" content="40 multi-faith & global templates, 17 hands-on rituals (Ramadan sunset lanterns, Hanukkah Menorah, Jaipur Diyas, Kyoto Shoji, 2030 Hologram), Google Lyria music & PIN-protected RSVPs." />`,
+      `<meta property="og:title" content="InviteCraft Studio — 64 Interactive Digital Invitations &amp; 30 Themes" />`,
+      `<meta property="og:description" content="64 templates across 12 categories (multi-faith, anime, keynotes, social &amp; announcements), 30 themes, 19 hands-on rituals, 60 Google Lyria soundtracks, Creator Profiles Vault &amp; PIN-protected RSVPs." />`,
       `<meta property="og:image" content="${escapeHtml(studioOgImg)}" />`,
       `<meta property="og:image:type" content="image/webp" />`,
       `<meta property="og:image:width" content="840" />`,
       `<meta property="og:image:height" content="630" />`,
       `<meta name="twitter:card" content="summary_large_image" />`,
-      `<meta name="twitter:title" content="InviteCraft Studio — 40 Interactive Cultural Digital Invitations" />`,
-      `<meta name="twitter:description" content="40 multi-faith &amp; global templates, 17 hands-on rituals, Google Lyria music, PBKDF2 PIN privacy, live RSVPs &amp; 8-tool Remote MCP Server." />`,
+      `<meta name="twitter:title" content="InviteCraft Studio — 64 Interactive Digital Invitations &amp; 30 Themes" />`,
+      `<meta name="twitter:description" content="64 templates, 30 themes (incl. anime), 19 hands-on rituals, 60 Google Lyria soundtracks, Creator Profiles Vault, PBKDF2 PIN privacy, live RSVPs &amp; 10-tool Remote MCP Server." />`,
       `<meta name="twitter:image" content="${escapeHtml(studioOgImg)}" />`,
       `<script type="application/ld+json">${studioLdJson}</script>`,
     ].join("\n    ");

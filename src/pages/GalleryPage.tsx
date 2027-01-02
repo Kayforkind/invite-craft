@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
+  Bookmark,
   Check,
   Eye,
   Github,
@@ -12,8 +13,10 @@ import {
   Smartphone,
   Sparkles,
   Square,
+  UserPlus,
   X,
 } from "lucide-react";
+import type { CreatorProfilePublic, CreatorSavedItem } from "../../shared/schema";
 import {
   resolveShowcaseUrl,
   SHOWCASE_CATEGORIES,
@@ -24,8 +27,15 @@ import {
 import { resolveMusicTrack } from "../../shared/musicCatalog";
 import { RITUAL_META } from "../../shared/culturalConfig";
 import { THEMES } from "../../shared/themes";
+import { CreatorProfileModal } from "../components/CreatorProfileModal";
+import { NlRegistrationModal } from "../components/NlRegistrationModal";
 import { AmbientChimePlayer } from "../engine/audioEngine";
 import { InviteRenderer } from "../engine/InviteRenderer";
+import {
+  fetchMyProfileVault,
+  getStoredProfileSession,
+  toggleTemplateBookmarkInProfile,
+} from "../lib/creatorProfileClient";
 import "../styles/studio.css";
 
 const DRAFT_KEY = "nl_invitecraft_draft_v5";
@@ -62,6 +72,53 @@ export const GalleryPage: React.FC = () => {
   const [copiedTplId, setCopiedTplId] = useState<string | null>(null);
   const [playingTrackId, setPlayingTrackId] = useState<string | null>(null);
   const audioRef = useRef<AmbientChimePlayer | null>(null);
+
+  // Creator Profile, Saved Items & Template Bookmarks
+  const [profile, setProfile] = useState<CreatorProfilePublic | null>(
+    () => getStoredProfileSession()?.profile ?? null
+  );
+  const [savedItems, setSavedItems] = useState<CreatorSavedItem[]>([]);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authActionLabel, setAuthActionLabel] = useState(
+    "bookmark templates & save preferences for future events"
+  );
+  const pendingBookmarkRef = useRef<string | null>(null);
+  const [galleryToast, setGalleryToast] = useState<string | null>(null);
+
+  const showGalleryToast = (msg: string) => {
+    setGalleryToast(msg);
+    window.setTimeout(() => {
+      setGalleryToast((prev) => (prev === msg ? null : prev));
+    }, 3200);
+  };
+
+  useEffect(() => {
+    if (!getStoredProfileSession()) return;
+    void fetchMyProfileVault().then((res) => {
+      if (res.ok && res.profile) {
+        setProfile(res.profile);
+        setSavedItems(res.items ?? []);
+      }
+    });
+  }, []);
+
+  const handleToggleBookmark = async (ex: ShowcaseExample, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!profile) {
+      pendingBookmarkRef.current = ex.id;
+      setAuthActionLabel(`bookmark "${ex.title}" and reuse templates anytime`);
+      setAuthModalOpen(true);
+      return;
+    }
+    const res = await toggleTemplateBookmarkInProfile(ex.id);
+    if (res.ok && res.profile) {
+      setProfile(res.profile);
+      showGalleryToast(
+        res.bookmarked ? `Saved "${ex.title}" to your Creator Profile!` : `Removed "${ex.title}" from bookmarks.`
+      );
+    }
+  };
 
   const syncTemplateQueryParam = (nextTpl: ShowcaseExample | null) => {
     if (typeof window === "undefined") return;
@@ -204,7 +261,7 @@ export const GalleryPage: React.FC = () => {
             </svg>
             <span>NavigatorsLab</span>
           </a>
-          <span className="st-pill-badge">40 Luxury Examples</span>
+          <span className="st-pill-badge">{SHOWCASE_EXAMPLES.length} Templates</span>
           <a
             className="st-gh-badge"
             href="https://github.com/Kayforkind/invite-craft"
@@ -216,15 +273,46 @@ export const GalleryPage: React.FC = () => {
           </a>
         </div>
         <div className="st-right-actions">
-          <a
-            className="st-gh-badge"
-            href="https://glama.ai/mcp/connectors/com.navigatorslab/invite-craft-studio"
-            target="_blank"
-            rel="noopener noreferrer"
-            title="Verified Remote MCP Connector on Glama"
-          >
-            <span>Glama MCP</span>
-          </a>
+          {profile ? (
+            <button
+              type="button"
+              className="st-gh-badge"
+              style={{ cursor: "pointer", fontWeight: 700 }}
+              onClick={() => setProfileModalOpen(true)}
+            >
+              <span
+                style={{
+                  width: "16px",
+                  height: "16px",
+                  borderRadius: "999px",
+                  background: profile.avatarColor || "#2563EB",
+                  color: "#fff",
+                  display: "inline-grid",
+                  placeItems: "center",
+                  fontSize: "0.62rem",
+                }}
+              >
+                {profile.name.slice(0, 1).toUpperCase()}
+              </span>
+              <span>
+                {profile.name.split(" ")[0]} · Vault ({savedItems.length})
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="st-gh-badge"
+              style={{ cursor: "pointer", fontWeight: 700 }}
+              onClick={() => {
+                pendingBookmarkRef.current = null;
+                setAuthActionLabel("save your favorite templates, preferences & future invites");
+                setAuthModalOpen(true);
+              }}
+            >
+              <UserPlus size={13} />
+              <span>Create Profile / Sign In</span>
+            </button>
+          )}
           <a className="st-publish-btn" style={{ textDecoration: "none" }} href={studioHref}>
             <Sparkles size={14} /> Open Invite Studio
           </a>
@@ -232,7 +320,7 @@ export const GalleryPage: React.FC = () => {
       </header>
 
       <main style={{ width: "min(1260px, 100%)", margin: "0 auto", padding: "32px 20px 64px" }}>
-        <div style={{ textAlign: "center", maxWidth: "780px", margin: "0 auto 28px" }}>
+        <div style={{ textAlign: "center", maxWidth: "820px", margin: "0 auto 24px" }}>
           <div
             style={{
               display: "inline-flex",
@@ -247,17 +335,53 @@ export const GalleryPage: React.FC = () => {
               marginBottom: "10px",
             }}
           >
-            <Music2 size={13} /> 10 Google Lyria Soundtracks · 10 Signature Themes · 40 Unique Editorial Covers
+            <Music2 size={13} /> 60 Google Lyria Soundtracks · 30 Signature Themes · {SHOWCASE_EXAMPLES.length} Unique Editorial Covers
           </div>
           <h1 style={{ margin: "0 0 10px", fontSize: "clamp(1.7rem, 4vw, 2.5rem)", letterSpacing: "-0.02em" }}>
-            Luxury Multi-Faith &amp; Global Digital Invitations
+            Multi-Faith, Anime, Modern Meeting &amp; Announcement Invitations
           </h1>
           <p style={{ margin: 0, color: "var(--nl-muted)", fontSize: "0.95rem", lineHeight: 1.55 }}>
-            Preview all 40 interactive templates — Christian, Judaism, Islam, Hindu &amp; Dharmic, World Faiths,
-            Global Weddings, Milestones &amp; Galas. Audition each matched Google Lyria soundtrack, inspect live
-            mobile previews, and customize every page free in InviteCraft Studio.
+            Preview all {SHOWCASE_EXAMPLES.length} interactive templates — World Faiths, Global Weddings, Anime &amp;
+            Pop Culture, Modern Meetings &amp; Keynotes, Casual Get-Togethers, and Life &amp; Launch Announcements.
+            Audition 60 matched Google Lyria soundtracks and customize every page free in InviteCraft Studio.
           </p>
         </div>
+
+        {!profile && (
+          <div
+            style={{
+              maxWidth: "840px",
+              margin: "0 auto 18px",
+              padding: "12px 16px",
+              borderRadius: "14px",
+              background: "var(--nl-accent-soft)",
+              border: "1px solid var(--nl-border)",
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "10px",
+              fontSize: "0.84rem",
+            }}
+          >
+            <span>
+              <strong>Save templates for future events:</strong> Create a free Creator Profile to
+              bookmark templates, save your favorite Lyria tracks, and sync drafts across phone &amp; desktop.
+            </span>
+            <button
+              type="button"
+              className="st-publish-btn"
+              style={{ padding: "7px 13px", fontSize: "0.76rem" }}
+              onClick={() => {
+                pendingBookmarkRef.current = null;
+                setAuthActionLabel("bookmark templates & save preferences for future events");
+                setAuthModalOpen(true);
+              }}
+            >
+              <UserPlus size={13} /> Create Free Profile
+            </button>
+          </div>
+        )}
 
         <div style={{ maxWidth: "680px", margin: "0 auto 14px", position: "relative" }}>
           <Search
@@ -277,7 +401,7 @@ export const GalleryPage: React.FC = () => {
             style={{ paddingLeft: "40px", marginBottom: 0 }}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search Christian, Orthodox, Judaism, Islam, Qawwali, Hindu, Sikh, Shinto, Sofreh, Santorini, Owambe..."
+            placeholder="Search Anime, Keynote, Hackathon, Housewarming, Announcement, Christian, Judaism, Islam, Hindu, Sakura..."
           />
         </div>
 
@@ -368,6 +492,23 @@ export const GalleryPage: React.FC = () => {
                     <button
                       type="button"
                       className="st-small-btn"
+                      onClick={(e) => void handleToggleBookmark(ex, e)}
+                      title="Save template to your Creator Profile for future events"
+                      style={
+                        profile?.preferences.bookmarkedTemplates?.includes(ex.id)
+                          ? { color: "var(--nl-accent)", borderColor: "var(--nl-accent)", fontWeight: 700 }
+                          : undefined
+                      }
+                    >
+                      <Bookmark
+                        size={11}
+                        fill={profile?.preferences.bookmarkedTemplates?.includes(ex.id) ? "currentColor" : "none"}
+                      />
+                      {profile?.preferences.bookmarkedTemplates?.includes(ex.id) ? "Saved" : "Save"}
+                    </button>
+                    <button
+                      type="button"
+                      className="st-small-btn"
                       onClick={() => openPreview(ex)}
                     >
                       <Eye size={12} /> Preview
@@ -378,7 +519,7 @@ export const GalleryPage: React.FC = () => {
                       style={{ marginLeft: "auto", background: "var(--nl-cta-bg)", color: "var(--nl-cta-ink)", borderColor: "var(--nl-cta-bg)" }}
                       onClick={() => handleCustomizeInStudio(ex)}
                     >
-                      Customize <ArrowRight size={11} />
+                      Use <ArrowRight size={11} />
                     </button>
                   </div>
                 </div>
@@ -474,6 +615,68 @@ export const GalleryPage: React.FC = () => {
               />
             </div>
           </div>
+        </div>
+      )}
+
+      <NlRegistrationModal
+        open={authModalOpen}
+        mode="creator"
+        actionLabel={authActionLabel}
+        onClose={() => setAuthModalOpen(false)}
+        onProfileAuthenticated={(prof, items) => {
+          setProfile(prof);
+          setSavedItems(items);
+          setAuthModalOpen(false);
+          const pendingId = pendingBookmarkRef.current;
+          pendingBookmarkRef.current = null;
+          if (pendingId) {
+            void toggleTemplateBookmarkInProfile(pendingId).then((res) => {
+              if (res.ok && res.profile) {
+                setProfile(res.profile);
+                showGalleryToast("Profile ready & template bookmarked for future use!");
+              }
+            });
+          } else {
+            showGalleryToast(`Welcome, ${prof.name}! Your Creator Profile is ready.`);
+          }
+        }}
+        onRegistered={() => setAuthModalOpen(false)}
+      />
+
+      <CreatorProfileModal
+        open={profileModalOpen}
+        profile={profile}
+        items={savedItems}
+        onClose={() => setProfileModalOpen(false)}
+        onProfileUpdated={setProfile}
+        onItemsUpdated={setSavedItems}
+        onLoadBookmarkedTemplate={(ex) => handleCustomizeInStudio(ex)}
+        onSignedOut={() => {
+          setProfile(null);
+          setSavedItems([]);
+          showGalleryToast("Signed out of your Creator Profile.");
+        }}
+        onToast={showGalleryToast}
+      />
+
+      {galleryToast && (
+        <div
+          role="status"
+          style={{
+            position: "fixed",
+            bottom: "18px",
+            right: "18px",
+            zIndex: 140,
+            padding: "10px 14px",
+            borderRadius: "12px",
+            background: "#0f172a",
+            color: "#fff",
+            fontSize: "0.82rem",
+            fontWeight: 600,
+            boxShadow: "0 12px 30px rgba(0,0,0,0.22)",
+          }}
+        >
+          {galleryToast}
         </div>
       )}
     </div>

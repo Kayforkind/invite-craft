@@ -2,6 +2,24 @@
 
 All notable changes to **InviteCraft Studio** by NavigatorsLab are documented here.
 
+## [2.4.0] — 2027-01-02
+
+### Added
+- **+20 Signature Themes (`10 → 30` Total Themes, including Anime & Modern Palettes):**
+  - *Anime & Stylized (4):* **Sakura Anime Studio**, **Shonen Cyber-Tokyo**, **Starlight Shoujo**, and **Manga Sumi & Vermilion**.
+  - *Modern Meetings & Tech (5):* **Swiss Editorial Grid**, **Founder Keynote Obsidian**, **Executive Glass Boardroom**, **Builder Terminal Emerald**, and **Oxford Library & Brass**.
+  - *Social & Get-Togethers (6):* **Lo-Fi Matcha & Espresso**, **Amalfi Lemon Terrace**, **Retro Synthwave Arcade**, **Championship Turf & Gold**, **Velvet Jazz Speakeasy**, and **Friendsgiving Harvest Table**.
+  - *Announcements & Minimalist Heirlooms (5):* **Pastel Cloud & Blush**, **Nordic Birch Minimal**, **Watercolor Storybook**, **Sonoran Adobe & Turquoise**, and **Hibiscus Sunset Cove**.
+  - Added theme category tabs in Studio so browsing all 30 themes stays crisp and fast.
+- **+24 Modern Get-Together, Meeting, Anime & Announcement Templates (`40 → 64` Unique-Cover Templates across 12 Categories):**
+  - Added **Anime & Pop Culture (4)**, **Modern Meetings & Tech (6)**, **Social & Get-Togethers (7)**, and **Announcements & Launches (7)** — each with a bespoke 1-of-1 `840×630` WebP artwork (`<= 150 KB`), custom occasion-aware RSVP/Congrats button labels (`rsvpAcceptLabel` / `rsvpDeclineLabel`), 2 new interactive rituals (**Anime Sakura Hanko Stamp** & **Keynote/Heirloom Envelope Unseal**, `17 → 19`), and 2 new 60fps canvas motion styles (**Anime Cel Sparkles** & **Keynote Light-Grid Motes**, `12 → 14`).
+- **+50 More Google Lyria 4 Instrumental Soundtracks (`10 → 60` Total Tracks):**
+  - Added 50 newly mastered seamless stereo loops (`44.1 kHz`, `96 kbps`, `-18 LUFS`, lazy `preload="none"`) organized across **6 genres** (*Sacred & Heritage*, *Anime & J-Pop*, *Modern Keynote & Tech*, *Social & Get-Togethers*, *Announcements & Milestones*, *Global Weddings & Galas*) with a genre filter, `<optgroup>` dropdown, and `♥` Favorites crate inside Studio.
+- **Creator Profiles, Saved Preferences & Cloud Saved Items Vault (`0007_creator_profiles_and_vault.sql`):**
+  - Added PBKDF2-HMAC-SHA256 authenticated Creator Profiles (`POST /api/profile/signup`, `POST /api/profile/login`, `GET /api/profile/me`, `PUT /api/profile/preferences`, `POST /api/profile/password`, `POST /api/profile/items`, `DELETE /api/profile/items/:id`) backed by per-profile revocable HMAC session tokens (`X-Profile-Session`) and zero-IDOR ownership verification.
+  - Creators can save unlimited work-in-progress drafts, auto-sync published invitations (restoring host edit & RSVP management on any device), bookmark templates from the 64-template catalog, star favorite Google Lyria soundtracks, and apply 1-click brand/theme defaults to future events.
+  - Added proactive, non-blocking account creation encouragement across the Studio & Gallery topbars, template bookmark (`☆ Save`) pills, soundtrack favorites, and Studio sidebar banner while preserving frictionless zero-wall browsing.
+
 ## [2.3.0] — 2027-01-02
 
 ### Added

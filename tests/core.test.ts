@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   escapeHtml,
@@ -67,12 +69,12 @@ import {
 import { decodeConfigFromHash, encodeConfigToHash } from "../shared/urlCodec";
 import { generateStandaloneHtml } from "../src/engine/htmlExporter";
 
-describe("Schema validation, 40 Luxury Multi-Faith & Global Examples, 10 Themes, 10 Google Lyria Tracks & Security", () => {
-  it("starts with Christian, Judaism, Islam, Hindu & Dharmic, World Faiths, ships 40 unique-cover examples and 10 Lyria tracks", () => {
-    expect(THEME_LIST.length).toBe(10);
-    expect(LYRIA_TRACKS.length).toBe(10);
-    expect(SHOWCASE_EXAMPLES.length).toBe(40);
-    expect(SHOWCASE_ARTWORK.length).toBe(41);
+describe("Schema validation, 64 Interactive Templates, 30 Signature Themes, 60 Google Lyria Tracks & Security", () => {
+  it("starts with Christian, Judaism, Islam, Hindu & Dharmic, World Faiths, ships 64 unique-cover examples, 30 themes and 60 Lyria tracks", () => {
+    expect(THEME_LIST.length).toBe(30);
+    expect(LYRIA_TRACKS.length).toBe(60);
+    expect(SHOWCASE_EXAMPLES.length).toBe(64);
+    expect(SHOWCASE_ARTWORK.length).toBe(65);
     expect(SHOWCASE_CATEGORIES.slice(0, 5)).toEqual([
       "Christian",
       "Judaism",
@@ -80,21 +82,41 @@ describe("Schema validation, 40 Luxury Multi-Faith & Global Examples, 10 Themes,
       "Hindu & Dharmic",
       "World Faiths",
     ]);
+    expect(SHOWCASE_CATEGORIES).toContain("Anime & Pop Culture");
+    expect(SHOWCASE_CATEGORIES).toContain("Modern Meetings & Tech");
+    expect(SHOWCASE_CATEGORIES).toContain("Social & Get-Togethers");
+    expect(SHOWCASE_CATEGORIES).toContain("Announcements & Launches");
     expect(SHOWCASE_EXAMPLES[0]?.category).toBe("Christian");
     expect(SHOWCASE_EXAMPLES[6]?.category).toBe("Judaism");
     expect(SHOWCASE_EXAMPLES[11]?.category).toBe("Islam");
     expect(SHOWCASE_EXAMPLES[16]?.category).toBe("Hindu & Dharmic");
     expect(SHOWCASE_EXAMPLES[21]?.category).toBe("World Faiths");
 
-    // Zero duplicate cover art across all 40 luxury examples
+    // Zero duplicate cover art across all 64 interactive templates, and every WebP exists on disk (<= 180 KB, valid RIFF/WEBP)
     const coverSet = new Set(SHOWCASE_EXAMPLES.map((ex) => ex.previewImage));
-    expect(coverSet.size).toBe(40);
+    expect(coverSet.size).toBe(64);
+    const publicDir = path.resolve(process.cwd(), "public");
+    for (const ex of SHOWCASE_EXAMPLES) {
+      const diskPath = path.join(publicDir, ex.previewImage.replace(/^\//, ""));
+      expect(fs.existsSync(diskPath), `Missing WebP cover ${ex.previewImage}`).toBe(true);
+      const buf = fs.readFileSync(diskPath);
+      expect(buf.byteLength, `WebP cover too large: ${ex.previewImage}`).toBeLessThanOrEqual(180_000);
+      expect(buf.subarray(0, 4).toString("ascii")).toBe("RIFF");
+      expect(buf.subarray(8, 12).toString("ascii")).toBe("WEBP");
+    }
 
-    // Rich diversity across 12 cover transitions, 8 card formats, 17 interactive cultural rituals & 12 motion styles
+    // All 60 Google Lyria MP3 tracks exist on disk (> 100 KB)
+    for (const track of LYRIA_TRACKS) {
+      const mp3Path = path.join(publicDir, track.src.replace(/^\//, ""));
+      expect(fs.existsSync(mp3Path), `Missing Lyria MP3 ${track.src}`).toBe(true);
+      expect(fs.statSync(mp3Path).size, `Lyria MP3 too small: ${track.src}`).toBeGreaterThan(100_000);
+    }
+
+    // Rich diversity across 12 cover transitions, 8 card formats, 19 interactive rituals & 15 motion styles
     expect(COVER_TRANSITION_META.length).toBe(12);
     expect(CARD_FORMAT_META.length).toBe(8);
-    expect(RITUAL_META.length).toBe(17);
-    expect(MOTION_STYLE_META.length).toBe(13);
+    expect(RITUAL_META.length).toBe(19);
+    expect(MOTION_STYLE_META.length).toBe(15);
 
     const usedCovers = new Set<string>();
     const usedFormats = new Set<string>();
@@ -109,8 +131,23 @@ describe("Schema validation, 40 Luxury Multi-Faith & Global Examples, 10 Themes,
     }
     expect(usedCovers.size).toBeGreaterThanOrEqual(11);
     expect(usedFormats.size).toBe(8);
-    expect(usedRituals.size).toBe(17);
-    expect(usedMotions.size).toBeGreaterThanOrEqual(10);
+    expect(usedRituals.size).toBe(19);
+    expect(usedMotions.size).toBeGreaterThanOrEqual(12);
+
+    // Spot-check new Anime, Modern Meeting & Announcement examples
+    const anime = SHOWCASE_EXAMPLES.find((e) => e.id === "anime-watch-party")!.buildConfig();
+    expect(anime.themeId).toBe("anime-sakura-cel");
+    expect(anime.ritualType).toBe("anime-sakura-stamp");
+    expect(anime.musicPreset).toBe("anime-sakura-orchestra");
+
+    const keynote = SHOWCASE_EXAMPLES.find((e) => e.id === "ai-product-launch-keynote")!.buildConfig();
+    expect(keynote.themeId).toBe("founder-obsidian");
+    expect(keynote.rsvpAcceptLabel).toBe("Confirm Seat");
+
+    const moving = SHOWCASE_EXAMPLES.find((e) => e.id === "new-home-moving-announcement")!.buildConfig();
+    expect(moving.themeId).toBe("nordic-birch");
+    expect(moving.ritualType).toBe("announcement-envelope-unseal");
+    expect(moving.rsvpCollectDietary).toBe(false);
 
     // Spot-check signature cultural accuracy across faith & futuristic events
     const ramadan = SHOWCASE_EXAMPLES.find((e) => e.id === "ramadan-iftar-majlis")!.buildConfig();

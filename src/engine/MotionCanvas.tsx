@@ -49,6 +49,10 @@ function paletteForMotion(
       return ["#FDE68A", "#FBCFE8", "#E2E8F0", accent];
     case "holo-aurora":
       return ["#38BDF8", "#A78BFA", "#2DD4BF", "#F472B6", "#FDE68A"];
+    case "anime-speed-sparkles":
+      return ["#FF6B9D", "#38BDF8", "#FDE047", "#F472B6", "#FFFFFF"];
+    case "keynote-grid-pulse":
+      return [accent, "#6366F1", "#38BDF8", "#94A3B8"];
     case "gold-dust":
     default:
       return [accent, "#FDE68A", "#EAB308", primary];
@@ -94,7 +98,8 @@ export const MotionCanvas: React.FC<MotionCanvasProps> = ({
       styleId === "ramadan-lanterns" ||
       styleId === "menorah-sparks" ||
       styleId === "gold-dust" ||
-      styleId === "holo-aurora";
+      styleId === "holo-aurora" ||
+      styleId === "keynote-grid-pulse";
 
     const count =
       styleId === "ramadan-lanterns" || styleId === "lotus-ripples"
@@ -266,6 +271,33 @@ export const MotionCanvas: React.FC<MotionCanvasProps> = ({
           ctx.fillStyle = halo;
           ctx.beginPath();
           ctx.arc(0, 0, p.size * 1.5, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (styleId === "anime-speed-sparkles") {
+          // Bold cel-shaded 4-point anime star sparkle paired with pink petal glints
+          const s = p.size * 1.35;
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.moveTo(0, -s);
+          ctx.quadraticCurveTo(s * 0.22, -s * 0.22, s, 0);
+          ctx.quadraticCurveTo(s * 0.22, s * 0.22, 0, s);
+          ctx.quadraticCurveTo(-s * 0.22, s * 0.22, -s, 0);
+          ctx.quadraticCurveTo(-s * 0.22, -s * 0.22, 0, -s);
+          ctx.closePath();
+          ctx.fill();
+        } else if (styleId === "keynote-grid-pulse") {
+          // Crisp minimalist studio light-grid node + faint crosshair
+          const s = p.size * 0.85;
+          ctx.strokeStyle = p.color;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(-s, 0);
+          ctx.lineTo(s, 0);
+          ctx.moveTo(0, -s);
+          ctx.lineTo(0, s);
+          ctx.stroke();
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(0, 0, s * 0.36, 0, Math.PI * 2);
           ctx.fill();
         } else {
           // holo-aurora / cathedral-sunbeams motes

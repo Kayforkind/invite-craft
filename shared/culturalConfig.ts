@@ -46,6 +46,8 @@ export const RITUAL_TYPE_IDS = [
   "mediterranean-ribbon",
   "fiesta-owambe-spark",
   "future-hologram-pulse",
+  "anime-sakura-stamp",
+  "announcement-envelope-unseal",
 ] as const;
 
 export type RitualTypeId = (typeof RITUAL_TYPE_IDS)[number];
@@ -63,6 +65,8 @@ export const MOTION_STYLE_IDS = [
   "fiesta-confetti",
   "lotus-ripples",
   "holo-aurora",
+  "anime-speed-sparkles",
+  "keynote-grid-pulse",
   "none",
 ] as const;
 
@@ -118,6 +122,8 @@ export const RITUAL_META: OptionMeta<RitualTypeId>[] = [
   { id: "mediterranean-ribbon", label: "Untie Heirloom Silk Tassel", cultureHint: "Pull the gilded silk tassel to unfurl the keepsake scroll" },
   { id: "fiesta-owambe-spark", label: "Fiesta / Owambe Celebration Burst", cultureHint: "Tap to shower bougainvillea, gold ribbons & joyous sparks" },
   { id: "future-hologram-pulse", label: "Spatial Hologram Pass Scan (Future)", cultureHint: "Press & hold biometric light ring to unlock holographic date" },
+  { id: "anime-sakura-stamp", label: "Anime Sakura Hanko Stamp & Burst", cultureHint: "Tap the vermilion guild hanko seal to stamp & launch anime sparkles" },
+  { id: "announcement-envelope-unseal", label: "Keynote / Heirloom Envelope Unseal", cultureHint: "Tap the embossed monogram seal to unseal the announcement card" },
 ];
 
 export const MOTION_STYLE_META: OptionMeta<MotionStyleId>[] = [
@@ -133,5 +139,7 @@ export const MOTION_STYLE_META: OptionMeta<MotionStyleId>[] = [
   { id: "fiesta-confetti", label: "Fiesta Bougainvillea & Gold Ribbons", cultureHint: "Joyful shimmering celebration ribbons" },
   { id: "lotus-ripples", label: "Tranquil Lotus & Sanctuary Ripples", cultureHint: "Expanding peaceful water halos & white petals" },
   { id: "holo-aurora", label: "Futuristic Holographic Aurora (2030)", cultureHint: "Refractive prism particles & kinetic aura" },
+  { id: "anime-speed-sparkles", label: "Anime Cel Sparkles & Sakura Wind", cultureHint: "Vibrant cel-shaded four-point anime stars & pink petals" },
+  { id: "keynote-grid-pulse", label: "Keynote Light-Grid Motes", cultureHint: "Crisp architectural studio nodes & subtle light pulses" },
   { id: "none", label: "Still / Minimal Motion", cultureHint: "No ambient motion particles" },
 ];

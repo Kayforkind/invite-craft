@@ -273,7 +273,7 @@ const MCP_TOOLS = [
   {
     name: "list_cultural_catalog",
     description:
-      "Search and list InviteCraft's 40 culturally-authentic multi-faith & global invitation templates, 12 cover opening transitions, 8 architectural card formats, 17 interactive rituals, 12 60fps canvas motion atmospheres, 13 bilingual/RTL calligraphy headers, and 10 Google Lyria instrumental soundtracks. Use this first when choosing exact template_id, ritual_type, cover_style, bilingual_preset_id, or music_preset values before calling create_invite_preview or publish_invitation. Results are bounded by limit (max 40).",
+      "Search and list InviteCraft's 64 interactive templates across 12 categories (multi-faith, global weddings, anime & pop culture, modern meetings, social get-togethers, announcements), 30 signature themes, 12 cover opening transitions, 8 architectural card formats, 19 interactive rituals, 14 60fps canvas motion atmospheres, 13 bilingual/RTL calligraphy headers, and 60 Google Lyria instrumental soundtracks. Use this first when choosing exact template_id, ritual_type, cover_style, bilingual_preset_id, or music_preset values before calling create_invite_preview or publish_invitation. Results are bounded by limit (max 64).",
     inputSchema: {
       type: "object",
       properties: {
@@ -287,19 +287,19 @@ const MCP_TOOLS = [
           type: "string",
           maxLength: 40,
           description:
-            "Optional category filter for templates: Christian, Judaism, Islam, Hindu & Dharmic, World Faiths, Global Weddings, Milestones & Galas, or Arts, Honors & Tributes.",
+            "Optional category filter for templates: Christian, Judaism, Islam, Hindu & Dharmic, World Faiths, Global Weddings, Milestones & Galas, Arts, Honors & Tributes, Anime & Pop Culture, Modern Meetings & Tech, Social & Get-Togethers, or Announcements & Launches.",
         },
         query: {
           type: "string",
           maxLength: 80,
-          description: "Optional keyword filter (e.g. 'ramadan', 'hanukkah', 'orthodox', 'diwali', 'shinto', '2030').",
+          description: "Optional keyword filter (e.g. 'anime', 'keynote', 'hackathon', 'announcement', 'ramadan', 'hanukkah', 'orthodox', 'diwali', 'shinto').",
         },
         limit: {
           type: "integer",
           minimum: 1,
-          maximum: 40,
+          maximum: 64,
           default: 12,
-          description: "Maximum templates to return (1-40, default 12).",
+          description: "Maximum templates to return (1-64, default 12).",
         },
       },
       additionalProperties: false,
@@ -715,9 +715,9 @@ const MCP_TOOLS = [
 const MCP_RESOURCE_TEMPLATES = [
   {
     uriTemplate: "invitecraft://templates/{template_id}",
-    name: "InviteCraft Cultural Template Profile",
+    name: "InviteCraft Interactive Template Profile",
     description:
-      "Full cultural configuration, ritual, cover transition, Lyria soundtrack, and direct Studio ?template= launch link for any of the 40 templates.",
+      "Full configuration, ritual, cover transition, Lyria soundtrack, and direct Studio ?template= launch link for any of the 64 templates.",
     mimeType: "application/json",
   },
 ] as const;
@@ -725,8 +725,8 @@ const MCP_RESOURCE_TEMPLATES = [
 const MCP_RESOURCES = [
   {
     uri: "invitecraft://catalog/summary",
-    name: "InviteCraft 40-Template Cultural Catalog Summary",
-    description: "Compact machine-readable listing of all 40 multi-faith & global templates, 12 cover transitions, 17 interactive rituals, 13 bilingual/RTL scripts, and 10 Google Lyria soundtracks.",
+    name: "InviteCraft 64-Template Catalog Summary",
+    description: "Compact machine-readable listing of all 64 templates across 12 categories, 30 signature themes, 12 cover transitions, 19 interactive rituals, 13 bilingual/RTL scripts, and 60 Google Lyria soundtracks.",
     mimeType: "application/json",
   },
   {
@@ -850,37 +850,37 @@ async function executeTool(
     const query = typeof rawArgs.query === "string" ? rawArgs.query.slice(0, 80) : undefined;
     const limit =
       typeof rawArgs.limit === "number" && Number.isFinite(rawArgs.limit)
-        ? Math.max(1, Math.min(40, Math.floor(rawArgs.limit)))
+        ? Math.max(1, Math.min(64, Math.floor(rawArgs.limit)))
         : 12;
 
     if (section === "all") {
       const full = buildAgentCatalogPayload(baseUrl, { category, query, limit });
       return toolOk(
-        `Returned InviteCraft catalog (${full.templates.length}/${full.counts.templates} templates, ${full.counts.coverTransitions} covers, ${full.counts.rituals} rituals, ${full.counts.musicTracks} Lyria tracks, ${full.counts.bilingualPresets} bilingual presets).`,
+        `Returned InviteCraft catalog (${full.templates.length}/${full.counts.templates} templates, ${full.counts.themes} themes, ${full.counts.coverTransitions} covers, ${full.counts.rituals} rituals, ${full.counts.musicTracks} Lyria tracks, ${full.counts.bilingualPresets} bilingual presets).`,
         full as unknown as Record<string, unknown>
       );
     }
     if (section === "rituals") {
       return toolOk(
-        `17 interactive cultural rituals available.`,
+        `${RITUAL_META.length} interactive rituals available.`,
         { count: RITUAL_META.length, rituals: RITUAL_META }
       );
     }
     if (section === "covers") {
       return toolOk(
-        `12 tactile cover transitions available.`,
+        `${COVER_TRANSITION_META.length} tactile cover transitions available.`,
         { count: COVER_TRANSITION_META.length, coverTransitions: COVER_TRANSITION_META }
       );
     }
     if (section === "formats") {
       return toolOk(
-        `8 architectural card formats available.`,
+        `${CARD_FORMAT_META.length} architectural card formats available.`,
         { count: CARD_FORMAT_META.length, cardFormats: CARD_FORMAT_META }
       );
     }
     if (section === "motion") {
       return toolOk(
-        `12 60fps canvas motion atmospheres (+ none) available.`,
+        `${MOTION_STYLE_META.length - 1} 60fps canvas motion atmospheres (+ none) available.`,
         { count: MOTION_STYLE_META.length, motionStyles: MOTION_STYLE_META }
       );
     }
@@ -893,11 +893,11 @@ async function executeTool(
         defaultCover: t.defaultCover,
         defaultMusic: t.defaultMusic,
       }));
-      return toolOk(`10 signature luxury themes available.`, { count: themes.length, themes });
+      return toolOk(`${themes.length} signature themes available.`, { count: themes.length, themes });
     }
     if (section === "music") {
       return toolOk(
-        `10 Google Lyria 4 instrumental soundtracks available.`,
+        `${LYRIA_TRACKS.length} Google Lyria 4 instrumental soundtracks available.`,
         { count: LYRIA_TRACKS.length, musicTracks: LYRIA_TRACKS }
       );
     }

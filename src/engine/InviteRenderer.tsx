@@ -1527,14 +1527,14 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
                       className={`ic-rsvp-pill ${rsvpStatus === "accept" ? "is-selected" : ""}`}
                       onClick={() => setRsvpStatus("accept")}
                     >
-                      {ui.joyfullyAccepts}
+                      {config.rsvpAcceptLabel?.trim() || ui.joyfullyAccepts}
                     </button>
                     <button
                       type="button"
                       className={`ic-rsvp-pill ${rsvpStatus === "decline" ? "is-selected" : ""}`}
                       onClick={() => setRsvpStatus("decline")}
                     >
-                      {ui.regretfullyDeclines}
+                      {config.rsvpDeclineLabel?.trim() || ui.regretfullyDeclines}
                     </button>
                   </div>
 

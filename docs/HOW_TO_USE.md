@@ -1,28 +1,30 @@
 # How to Use InviteCraft Studio — Complete Feature & Creator Guide
 
 **Live Studio:** [https://navigatorslab.com/invite/](https://navigatorslab.com/invite/)  
-**40-Example Public Gallery:** [https://navigatorslab.com/invite/gallery](https://navigatorslab.com/invite/gallery)
+**64-Template Public Gallery:** [https://navigatorslab.com/invite/gallery](https://navigatorslab.com/invite/gallery)
 
 ---
 
 ## 1. Quick Start (Under 2 Minutes)
 
-1. **Browse All 40 Multi-Faith & Global Examples (No Account Needed to Explore):**
+1. **Browse All 64 Interactive Templates (No Account Needed to Explore):**
    - Open [navigatorslab.com/invite/](https://navigatorslab.com/invite/) or [navigatorslab.com/invite/gallery](https://navigatorslab.com/invite/gallery).
-   - Click **40 Examples** to filter across **Christian (6)**, **Judaism (5)**, **Islam (5)**, **Hindu & Dharmic (5)**, **World Faiths (5)**, **Global Weddings (6)**, **Milestones & Galas (5)**, and **Arts, Honors & Tributes (3)**.
-   - Every example ships with a **1-of-1 bespoke WebP editorial cover**, its matched **Google Lyria 4 soundtrack**, **authentic cover opening transition**, **architectural card frame**, **60fps ambient motion graphics**, **interactive cultural ritual**, **bilingual RTL/LTR header** (where applicable), and **per-event PIN locks**.
-2. **Customize in Quick Auto or All 6 Pages Custom:**
-   - **Quick Auto Mode:** Switch between **10 Signature Luxury Themes**, audition **10 Google Lyria Soundtracks** (`▶ Listen`, adjust volume, toggle *Start muted*, or upload your own `MP3/M4A <= 2 MB`), change names/dates/venue/Google Maps, pick any **Cover Transition (12)**, **Interactive Cultural Ritual (17)**, **Card Format (8)**, or **Motion Graphics (12)**, and configure Invitation & Per-Event PINs.
+   - Click **64 Examples** to filter across **12 categories**: **Christian (6)**, **Judaism (5)**, **Islam (5)**, **Hindu & Dharmic (5)**, **World Faiths (5)**, **Global Weddings (6)**, **Milestones & Galas (5)**, **Arts, Honors & Tributes (3)**, **Anime & Pop Culture (4)**, **Modern Meetings & Tech (6)**, **Social & Get-Togethers (7)**, and **Announcements & Launches (7)**.
+   - Every template ships with a **1-of-1 bespoke WebP editorial cover**, its matched **Google Lyria 4 soundtrack**, **authentic cover opening transition**, **architectural card frame**, **60fps ambient motion graphics**, **interactive ritual**, **bilingual RTL/LTR header** (where applicable), and **per-event PIN locks**.
+2. **Create a Free Creator Profile (Recommended for Future Template Reuse):**
+   - Click **Create Profile / Sign In** in the topbar (or click **☆ Save** on any template or **♥** on any soundtrack).
+   - Save unlimited **Work-in-Progress Drafts**, auto-sync **Published Invitations** (so you can edit or manage RSVPs on any phone or desktop without pasting host keys), bookmark templates, star favorite Lyria tracks, and save 1-click **Brand & Theme Defaults** for future events.
+3. **Customize in Quick Auto or All 6 Pages Custom:**
+   - **Quick Auto Mode:** Switch between **30 Signature Themes** (grouped by Heritage, Anime, Meetings, Social & Announcements), audition **60 Google Lyria Soundtracks** across 6 genres (`▶ Listen`, `♥` favorite, adjust volume, toggle *Start muted*, or upload your own `MP3/M4A <= 2 MB`), change names/dates/venue/Google Maps, pick any **Cover Transition (12)**, **Interactive Ritual (19)**, **Card Format (8)**, or **Motion Graphics (14)**, and configure Invitation & Per-Event PINs.
    - **All Pages Custom (Guided 6-Page Editor):**
-     1. **Cover & Style:** 12 Cover Transitions, 8 Card Formats, 17 Cultural Rituals, 12 Motion Graphics, Custom Greeting Badge, Colors, Google Lyria Soundtrack, **13 Bilingual & RTL Script Presets**, and **10-Language Full Guest UI Localization** (`en`, `ar`, `ur`, `he`, `fa`, `hi`, `es`, `fr`, `zh`, `ja`) with automatic RTL mirroring and a 1-tap guest switcher pill.
-     2. **Hero & Art:** Eyebrow, Parents/Host subtitles, invitation message, and Hero Photo (upload EXIF-stripped WebP or pick from 41 curated artworks).
+     1. **Cover & Style:** 12 Cover Transitions, 8 Card Formats, 19 Interactive Rituals, 14 Motion Graphics, Custom Greeting Badge, Colors, 60 Google Lyria Soundtracks, **13 Bilingual & RTL Script Presets**, and **10-Language Full Guest UI Localization** (`en`, `ar`, `ur`, `he`, `fa`, `hi`, `es`, `fr`, `zh`, `ja`) with automatic RTL mirroring and a 1-tap guest switcher pill.
+     2. **Hero & Art:** Eyebrow, Parents/Host subtitles, invitation message, and Hero Photo (upload EXIF-stripped WebP or pick from 65 curated artworks).
      3. **Date & Timer:** Date/Time driving the live countdown, Google Calendar, Outlook Web, and `.ics` export with 24h & 2h `VALARM` phone reminders.
      4. **Events & Maps:** Add/edit multi-event schedules with per-event photos, dress-code swatches, per-event Google Maps links, and individual **Per-Event PINs**.
      5. **Story & Gala:** Arched photo gallery + featured reception/banquet callout card.
-     6. **Maps & RSVP:** Live interactive Google Maps Embed (or Illustrated Route Card), Dietary/Allergy & Shuttle toggles, Moderated Blessings Wall & **Moderated Guest Photo Drop (EXIF-Free WebP)** toggles, verified Post-Event Photo Album link, Privacy Auto-Archive (`30` or `90` days post-event, auto-scrubbed 14 days later via daily Cloudflare Cron), Master PIN & Forgot-PIN Recovery Passphrase.
-3. **Publish & Share:**
-   - Click **Publish Link**, **Export HTML**, **9:16 Card**, or **Guest Links**.
-   - First-time creators complete a quick 1-step free **NavigatorsLab Registration** (one-time across all NavigatorsLab hubs).
+     6. **Maps & RSVP:** Live interactive Google Maps Embed (or Illustrated Route Card), custom **Accept / Congrats** & **Decline / Remote** button labels (ideal for modern meetings & announcements), Dietary/Allergy & Shuttle toggles, Moderated Blessings Wall & **Moderated Guest Photo Drop (EXIF-Free WebP)** toggles, verified Post-Event Photo Album link, Privacy Auto-Archive (`30` or `90` days post-event, auto-scrubbed 14 days later via daily Cloudflare Cron), Master PIN & Forgot-PIN Recovery Passphrase.
+4. **Publish & Share:**
+   - Click **Save Draft** (to keep editing later in your Creator Profile) or **Publish Link**, **Export HTML**, **9:16 Card**, or **Guest Links**.
    - Share your live link (`navigatorslab.com/invite/<your-slug>`) with rich WhatsApp/iMessage WebP previews, download a **`1080×1920` 9:16 Save-the-Date Story Card**, print the **QR Code**, or batch-generate **Personalized Guest Magic Links** (`?to=Dr.+%26+Mrs.+Khan&seats=4`).
 
 ---
@@ -45,7 +47,7 @@
 | **Art Deco Gold VIP Pass** | Bat Mitzvah Ballroom, Honors Graduations |
 | **Spatial Holographic Prism (Future 2030)** | Manhattan Penthouse Galas, Executive Summits, Museum Benefit Galas |
 
-### 17 Hands-On Interactive Cultural Rituals
+### 19 Hands-On Interactive Rituals
 | Cultural Ritual | How Guests Interact |
 | --- | --- |
 | **Ramadan Maghrib Sunset & Fanous** | Slide the sun down behind the mosque dome silhouette; twilight turns starry indigo, 3 brass Fanous lanterns ignite, and dates & Iftar timing reveal (*Ramadan Kareem*) |
@@ -65,18 +67,16 @@
 | **Untie Heirloom Silk Tassel** | Drag/tap the gilded silk tassel to unfurl the save-the-date scroll |
 | **Fiesta / Owambe Celebration Burst** | Tap 3× to build celebratory rhythm rings & launch festive confetti |
 | **Spatial Hologram Pass Scan (2030)** | Hold/tap the glowing prism biometric ring to decrypt VIP event coordinates |
+| **Anime Sakura Hanko Stamp** | Tap the glowing vermilion guild hanko seal to stamp & launch cel-shaded anime sparkles |
+| **Keynote / Heirloom Envelope Unseal** | Tap the embossed monogram seal to unseal announcements, boardroom dossiers, or Save-the-Dates |
 
-### 10 Studio-Mastered Google Lyria 4 Soundtracks
-1. **Cathedral Organ & Strings** (`cathedral-strings.mp3`)
-2. **Jerusalem Harp & Strings** (`jerusalem-klezmer-harp.mp3`)
-3. **Andalusian Oud & Ney Flute** (`andalusian-oud-nay.mp3`)
-4. **Royal Palace Sitar & Santoor** (`royal-sitar-shehnai.mp3`)
-5. **Kyoto Lotus Koto & Bamboo** (`kyoto-zen-koto.mp3`)
-6. **Mediterranean Villa Harp** (`italian-villa-harp.mp3`)
-7. **Hacienda Classical Guitar** (`hacienda-classical-guitar.mp3`)
-8. **Conservatory Felt Piano** (`botanical-piano-celesta.mp3`)
-9. **Manhattan Midnight Jazz** (`midnight-jazz-lounge.mp3`)
-10. **Sanctuary Peace Strings** (`sanctuary-peace-strings.mp3`)
+### 60 Studio-Mastered Google Lyria 4 Soundtracks (6 Genres)
+- **Sacred & Heritage (10):** Cathedral Organ & Strings, Jerusalem Harp & Strings, Andalusian Oud & Ney Flute, Royal Palace Sitar & Santoor, Kyoto Lotus Koto & Bamboo, Sunlit Abbey Bells & Harp, Simcha Klezmer Clarinet, Moonlit Oasis Qanun & Oud, Dawn Temple Bansuri Flute, Kyoto Moss Garden Shakuhachi.
+- **Anime & J-Pop Instrumental (10):** Sakura Meadow Studio Waltz, Golden Sky Grand Piano, Shonen Heroic Strings, Neo-Tokyo Midnight Synth, Midnight Anime Window Lo-Fi, Matsuri Shamisen Festival, Starlight Shoujo Celesta, 16-Bit Retro Guild Arcade, Mecha Horizon Brass Fanfare, Sunlit Cafe Ukulele Morning.
+- **Modern Keynote & Tech (10):** Keynote Minimalist Pulse, Founder Glass Salon Ambient, Builder Hackathon Deep Flow, Swiss Editorial Marimba Grid, Product Launch Reveal Swell, AI Horizon Crystalline Arp, Executive Boardroom Rhodes, Demo Day Launch Uplift, Design Workshop Plucks, All-Hands Town Hall Groove.
+- **Social, Cafe & Get-Togethers (10):** Ceremonial Matcha Vinyl Lo-Fi, Golden-Hour Rooftop House, Amalfi Terrace Mandolin, Friendsgiving Harvest Folk, Velvet Speakeasy Tenor Sax, Championship Game-Day Brass, Sunrise Run-Club Espresso Funk, Backyard String-Lights Indie, Fireside Book Club Cello, Sunlit Patio Bossa Nova.
+- **Announcements & Milestones (8):** Heirloom Nursery Music Box, New Home Morning Acoustic, Champagne Announcement Sparkle, Oxford Academic Baroque, Heirloom Save-the-Date Waltz, Gallery & Studio Opening, Indie Reveal Trailer Epic, Watercolor Storybook Flute.
+- **Global Weddings & Galas (12):** Mediterranean Villa Harp, Hacienda Classical Guitar, Conservatory Felt Piano, Manhattan Midnight Jazz, Sanctuary Peace Strings, Persian Rose-Garden Santur, Royal Owambe Highlife Gold, Hanok Silk Gayageum Breeze, Highland Estate Celtic Harp, Loire Château Musette, Lagoon Sunset Steelpan, Imperial Viennese Ballroom Waltz.
 
 ---
 

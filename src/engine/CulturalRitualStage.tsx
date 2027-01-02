@@ -82,6 +82,8 @@ export const CulturalRitualStage: React.FC<CulturalRitualStageProps> = ({
   const [fiestaTaps, setFiestaTaps] = useState(revealed ? 3 : 0);
   const [holoCharge, setHoloCharge] = useState(revealed ? 100 : 0);
   const [torahOpen, setTorahOpen] = useState(revealed ? 100 : 10);
+  const [animeStamped, setAnimeStamped] = useState(revealed);
+  const [envelopeUnsealed, setEnvelopeUnsealed] = useState(revealed);
 
   const tasselStartY = useRef<number | null>(null);
   const holdTimerRef = useRef<number | null>(null);
@@ -104,6 +106,8 @@ export const CulturalRitualStage: React.FC<CulturalRitualStageProps> = ({
       setFiestaTaps(0);
       setHoloCharge(0);
       setTorahOpen(10);
+      setAnimeStamped(false);
+      setEnvelopeUnsealed(false);
     }
   }, [resetKey, ritualType]);
 
@@ -814,7 +818,70 @@ export const CulturalRitualStage: React.FC<CulturalRitualStageProps> = ({
     );
   }
 
-  // 17. DEFAULT: MEDITERRANEAN HEIRLOOM SILK TASSEL & SCROLL PULL
+  // 17. ANIME SAKURA HANKO STAMP & CEL SPARKLE BURST
+  if (ritualType === "anime-sakura-stamp") {
+    const done = animeStamped || revealed;
+    return (
+      <div className="ic-ritual-stage">
+        <div className="ic-ritual-scene">
+          <button
+            type="button"
+            className={`ic-medallion-btn ${done ? "is-done" : ""}`}
+            style={{
+              background: done
+                ? "linear-gradient(135deg, #DC2626, #E11D48)"
+                : "linear-gradient(135deg, #F43F5E, #BE123C)",
+              color: "#FFF7ED",
+              borderColor: "#FDE68A",
+            }}
+            onClick={() => {
+              setAnimeStamped(true);
+              triggerComplete();
+            }}
+          >
+            <span className="ic-medallion-core">{done ? "印 ✦" : "STAMP"}</span>
+          </button>
+          <div className="ic-ritual-hint-inline">
+            {done
+              ? "✦ Guild Hanko Stamped — Episode & Event Details Unlocked!"
+              : ritualPrompt || "Tap the vermilion hanko stamp to seal your spot & unveil the date"}
+          </div>
+        </div>
+        {done && renderDateRevealCard("Stamped & Confirmed · Official Watch-Party Pass")}
+        {showBurst && <BurstOverlay />}
+      </div>
+    );
+  }
+
+  // 18. KEYNOTE / HEIRLOOM ANNOUNCEMENT ENVELOPE UNSEAL
+  if (ritualType === "announcement-envelope-unseal") {
+    const done = envelopeUnsealed || revealed;
+    return (
+      <div className="ic-ritual-stage">
+        <div className="ic-ritual-scene">
+          <button
+            type="button"
+            className={`ic-medallion-btn ${done ? "is-done" : ""}`}
+            onClick={() => {
+              setEnvelopeUnsealed(true);
+              triggerComplete();
+            }}
+          >
+            <span className="ic-medallion-core">{done ? "OPEN" : "UNSEAL"}</span>
+          </button>
+          <div className="ic-ritual-hint-inline">
+            {done
+              ? "✦ Official Announcement & Schedule Unsealed"
+              : ritualPrompt || "Tap the embossed monogram seal to unseal the announcement card"}
+          </div>
+        </div>
+        {done && renderDateRevealCard("Official Announcement · Save the Date")}
+        {showBurst && <BurstOverlay />}
+      </div>
+    );
+  }
+
+  // 19. DEFAULT: MEDITERRANEAN HEIRLOOM SILK TASSEL & SCROLL PULL
   return (
     <div className="ic-tassel-stage">
       <div className="ic-scroll-rod" aria-hidden="true" />

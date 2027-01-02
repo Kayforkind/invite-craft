@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
+  Bookmark,
   Bot,
   Camera,
   Check,
@@ -33,6 +34,7 @@ import {
   QrCode,
   RefreshCw,
   RotateCcw,
+  Save,
   Send,
   Share2,
   ShieldAlert,
@@ -45,6 +47,7 @@ import {
   Trash2,
   Unlock,
   Upload,
+  UserPlus,
   Users,
   Wand2,
   X,
@@ -57,6 +60,9 @@ import {
   type BlessingRecord,
   type CardFormatId,
   type CoverStyle,
+  type CreatorPreferences,
+  type CreatorProfilePublic,
+  type CreatorSavedItem,
   type EventItem,
   type GuestLocale,
   type GuestPhotoRecord,
@@ -84,7 +90,12 @@ import {
   isAllowedMapUrl,
   isAllowedPhotoAlbumUrl,
 } from "../../shared/contentGuard";
-import { LYRIA_TRACKS, resolveMusicTrack } from "../../shared/musicCatalog";
+import {
+  LYRIA_GENRES,
+  LYRIA_TRACKS,
+  resolveMusicTrack,
+  type LyriaGenre,
+} from "../../shared/musicCatalog";
 import { generateRandomPin, isValidPin } from "../../shared/pinCrypto";
 import {
   resolveShowcaseUrl,
@@ -96,6 +107,7 @@ import {
 } from "../../shared/showcaseCatalog";
 import { clonePreset, THEME_LIST, THEMES } from "../../shared/themes";
 import { encodeConfigToHash } from "../../shared/urlCodec";
+import { CreatorProfileModal } from "../components/CreatorProfileModal";
 import { ForgotPinModal, saveToHostVault } from "../components/ForgotPinModal";
 import {
   AgentMcpQuickModal,
@@ -110,6 +122,14 @@ import { generateOgCardWebpBlob } from "../engine/ogCardExporter";
 import { generateStoryCardBlob } from "../engine/storyCardExporter";
 import { processImageToWebp } from "../engine/webpProcessor";
 import { apiUrl } from "../lib/apiBase";
+import {
+  fetchMyProfileVault,
+  getProfileSessionHeader,
+  getStoredProfileSession,
+  saveItemToProfileVault,
+  toggleFavoriteTrackInProfile,
+  toggleTemplateBookmarkInProfile,
+} from "../lib/creatorProfileClient";
 import {
   initNlTelemetrySession,
   isNlRegistered,
@@ -172,6 +192,30 @@ const OCCASION_OPTIONS = [
   "Executive Leadership Summit",
   "Charity Art & Museum Gala",
   "Celebration of Life",
+  "Anime Watch-Party",
+  "Cosplay Meet-Up",
+  "Arcade & LAN Night",
+  "Manga Sketch Jam",
+  "Product Launch Keynote",
+  "Founder Fireside",
+  "AI Hackathon",
+  "Executive Board Meeting",
+  "Design Workshop",
+  "Company Town Hall",
+  "Housewarming Party",
+  "Book Club & Matcha",
+  "Game-Day Watch Party",
+  "Friendsgiving Potluck",
+  "Supper Club Dinner",
+  "Run Club & Social",
+  "Rooftop Cinema",
+  "New Home Announcement",
+  "Birth Announcement",
+  "Save-the-Date Announcement",
+  "Startup Launch Announcement",
+  "Academic Announcement",
+  "Studio Opening Announcement",
+  "Game Reveal Announcement",
 ];
 
 const THEME_MONOGRAMS: Record<ThemeId, string> = {
@@ -185,6 +229,61 @@ const THEME_MONOGRAMS: Record<ThemeId, string> = {
   "botanical-garden": "✿",
   "hacienda-terracotta": "XV",
   "midnight-deco": "VIP",
+  "anime-sakura-cel": "桜",
+  "shonen-cyber-neon": "NEO",
+  "shoujo-starlight": "★",
+  "manga-ink-vermilion": "印",
+  "swiss-editorial": "01",
+  "founder-obsidian": "v3",
+  "boardroom-frost": "Q3",
+  "hackathon-matrix": "</>",
+  "academic-oxford": "PhD",
+  "lofi-matcha-cafe": "茶",
+  "amalfi-citrus": "🍋",
+  "synthwave-arcade": "P1",
+  "varsity-stadium": "🏆",
+  "velvet-speakeasy": "✦",
+  "autumn-harvest": "🍁",
+  "pastel-cloud-nursery": "♡",
+  "nordic-birch": "⌂",
+  "watercolor-storybook": "E&O",
+  "desert-terracotta": "☀",
+  "tropical-sunset-cove": "5K",
+};
+
+type ThemeGroupFilter = "All" | "Heritage" | "Anime" | "Meetings" | "Social" | "Announcements";
+
+const THEME_GROUP_BY_ID: Record<ThemeId, Exclude<ThemeGroupFilter, "All">> = {
+  "cathedral-gold": "Heritage",
+  "sapphire-silver": "Heritage",
+  "emerald-arch": "Heritage",
+  "crimson-folio": "Heritage",
+  "saffron-royal": "Heritage",
+  "kyoto-cedar": "Heritage",
+  "ivory-wax": "Heritage",
+  "botanical-garden": "Heritage",
+  "hacienda-terracotta": "Heritage",
+  "midnight-deco": "Heritage",
+  "anime-sakura-cel": "Anime",
+  "shonen-cyber-neon": "Anime",
+  "shoujo-starlight": "Anime",
+  "manga-ink-vermilion": "Anime",
+  "swiss-editorial": "Meetings",
+  "founder-obsidian": "Meetings",
+  "boardroom-frost": "Meetings",
+  "hackathon-matrix": "Meetings",
+  "academic-oxford": "Meetings",
+  "lofi-matcha-cafe": "Social",
+  "amalfi-citrus": "Social",
+  "synthwave-arcade": "Social",
+  "varsity-stadium": "Social",
+  "velvet-speakeasy": "Social",
+  "autumn-harvest": "Social",
+  "pastel-cloud-nursery": "Announcements",
+  "nordic-birch": "Announcements",
+  "watercolor-storybook": "Announcements",
+  "desert-terracotta": "Announcements",
+  "tropical-sunset-cove": "Announcements",
 };
 
 const CUSTOM_PAGES: Array<{ id: CustomPageId; step: number; label: string; section: InviteSectionId }> = [
@@ -244,6 +343,10 @@ const StockArtPicker: React.FC<{
           <option value="World Faiths">World Faiths</option>
           <option value="Global Weddings">Global Weddings</option>
           <option value="Milestones & Galas">Milestones &amp; Galas</option>
+          <option value="Anime & Pop Culture">Anime &amp; Pop Culture</option>
+          <option value="Modern Meetings & Tech">Modern Meetings &amp; Tech</option>
+          <option value="Social & Get-Togethers">Social &amp; Get-Togethers</option>
+          <option value="Announcements & Launches">Announcements &amp; Launches</option>
         </select>
       </div>
       <div className="st-art-strip">
@@ -361,17 +464,41 @@ export const StudioApp: React.FC = () => {
   const [plannerBusy, setPlannerBusy] = useState(false);
   const [tableDrafts, setTableDrafts] = useState<Record<string, string>>({});
 
-  // Creator Registration Gate: browse & edit 100% freely; require free registration on Generate / Publish / Export
+  // Creator Profile, Saved Preferences & Cloud Items Vault (v2.4.0)
+  const [creatorProfile, setCreatorProfile] = useState<CreatorProfilePublic | null>(
+    () => getStoredProfileSession()?.profile ?? null
+  );
+  const [savedVaultItems, setSavedVaultItems] = useState<CreatorSavedItem[]>([]);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [savingDraftToProfile, setSavingDraftToProfile] = useState(false);
+  const [dismissedProfileBanner, setDismissedProfileBanner] = useState(false);
+  const [themeGroupFilter, setThemeGroupFilter] = useState<ThemeGroupFilter>("All");
+  const [musicGenreFilter, setMusicGenreFilter] = useState<"All" | "Favorites" | LyriaGenre>("All");
+
+  // Creator Registration / Profile Gate: browse & edit 100% freely; encourage free Creator Profile for saving & publishing
   const [creatorRegModalOpen, setCreatorRegModalOpen] = useState(false);
-  const [creatorRegActionLabel, setCreatorRegActionLabel] = useState("publish & generate your invitation");
+  const [creatorRegActionLabel, setCreatorRegActionLabel] = useState("publish & save your invitation");
   const pendingCreatorActionRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     return initNlTelemetrySession("invite-studio");
   }, []);
 
+  useEffect(() => {
+    if (!getStoredProfileSession()) return;
+    void fetchMyProfileVault().then((res) => {
+      if (res.ok && res.profile) {
+        setCreatorProfile(res.profile);
+        setSavedVaultItems(res.items ?? []);
+        if (res.profile.preferences.studioUiTheme) {
+          setStudioTheme(res.profile.preferences.studioUiTheme);
+        }
+      }
+    });
+  }, []);
+
   const requireCreatorRegistration = (actionLabel: string, onAllowed: () => void) => {
-    if (isNlRegistered()) {
+    if (creatorProfile || isNlRegistered()) {
       onAllowed();
       return;
     }
@@ -379,6 +506,113 @@ export const StudioApp: React.FC = () => {
     setCreatorRegActionLabel(actionLabel);
     setCreatorRegModalOpen(true);
   };
+
+  const requireCreatorProfile = (actionLabel: string, onAuthed: () => void) => {
+    if (creatorProfile) {
+      onAuthed();
+      return;
+    }
+    pendingCreatorActionRef.current = onAuthed;
+    setCreatorRegActionLabel(actionLabel);
+    setCreatorRegModalOpen(true);
+  };
+
+  const handleSaveDraftToProfile = () => {
+    requireCreatorProfile("save your draft & preferences to your cloud Creator Profile", () => {
+      void (async () => {
+        setSavingDraftToProfile(true);
+        try {
+          const res = await saveItemToProfileVault({
+            itemType: "draft",
+            title: config.headline || "Untitled Draft",
+            config,
+          });
+          if (!res.ok || !res.item) {
+            showToast(res.error || "Could not save draft to profile.");
+            return;
+          }
+          setSavedVaultItems((prev) => [res.item!, ...prev.filter((i) => i.id !== res.item!.id)]);
+          showToast(`Saved "${res.item.title}" to your Creator Profile!`);
+        } finally {
+          setSavingDraftToProfile(false);
+        }
+      })();
+    });
+  };
+
+  const handleApplyProfileDefaults = (prefs: CreatorPreferences) => {
+    const def = THEMES[prefs.defaultThemeId];
+    setConfig((prev) => ({
+      ...prev,
+      themeId: prefs.defaultThemeId,
+      coverStyle: def.defaultCover,
+      revealStyle: def.defaultReveal,
+      particleStyle: def.defaultParticles,
+      musicPreset: prefs.defaultMusicPreset,
+      guestLocale: prefs.defaultGuestLocale,
+      partnerOne: prefs.defaultHostSignature || prev.partnerOne,
+      accessControl: {
+        ...prev.accessControl,
+        invitePinEnabled: prefs.defaultPinEnabled,
+        invitePin:
+          prefs.defaultPinEnabled && !prev.accessControl.invitePin
+            ? generateRandomPin(4)
+            : prev.accessControl.invitePin,
+      },
+    }));
+    setStudioTheme(prefs.studioUiTheme);
+    setCoverResetKey((k) => k + 1);
+    showToast("Applied your saved Creator Profile defaults!");
+  };
+
+  const handleToggleFavoriteTrack = (trackId: MusicPreset) => {
+    if (trackId === "none") return;
+    requireCreatorProfile("favorite Google Lyria soundtracks for future events", () => {
+      void toggleFavoriteTrackInProfile(trackId).then((res) => {
+        if (res.ok && res.profile) {
+          setCreatorProfile(res.profile);
+          showToast(
+            res.favorited
+              ? "Added soundtrack to your Profile favorites!"
+              : "Removed soundtrack from favorites."
+          );
+        }
+      });
+    });
+  };
+
+  const handleToggleBookmarkTemplate = (ex: ShowcaseExample, e: React.MouseEvent) => {
+    e.stopPropagation();
+    requireCreatorProfile(`bookmark "${ex.title}" for future events`, () => {
+      void toggleTemplateBookmarkInProfile(ex.id).then((res) => {
+        if (res.ok && res.profile) {
+          setCreatorProfile(res.profile);
+          showToast(
+            res.bookmarked
+              ? `Bookmarked "${ex.title}" in your Profile!`
+              : `Removed "${ex.title}" from bookmarks.`
+          );
+        }
+      });
+    });
+  };
+
+  const visibleThemes = useMemo(
+    () =>
+      themeGroupFilter === "All"
+        ? THEME_LIST
+        : THEME_LIST.filter((t) => THEME_GROUP_BY_ID[t.id] === themeGroupFilter),
+    [themeGroupFilter]
+  );
+
+  const visibleLyriaTracks = useMemo(() => {
+    if (musicGenreFilter === "All") return LYRIA_TRACKS;
+    if (musicGenreFilter === "Favorites") {
+      const favs = new Set(creatorProfile?.preferences.favoriteTracks ?? []);
+      return LYRIA_TRACKS.filter((t) => favs.has(t.id));
+    }
+    return LYRIA_TRACKS.filter((t) => t.genre === musicGenreFilter);
+  }, [musicGenreFilter, creatorProfile?.preferences.favoriteTracks]);
 
   // Publishing & sharing state
   const [hosted, setHosted] = useState<HostedState | null>(() => {
@@ -668,7 +902,10 @@ export const StudioApp: React.FC = () => {
 
       const endpoint = isUpdate ? apiUrl(`/invites/${hosted!.slug}`) : apiUrl("/invites");
       const method = isUpdate ? "PUT" : "POST";
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        ...getProfileSessionHeader(),
+      };
       if (isUpdate && hosted?.manageToken) {
         headers["X-Manage-Token"] = hosted.manageToken;
       }
@@ -700,6 +937,11 @@ export const StudioApp: React.FC = () => {
           manageToken: nextHosted.manageToken,
           updatedAt: new Date().toISOString(),
         });
+        if (creatorProfile) {
+          void fetchMyProfileVault().then((v) => {
+            if (v.ok && v.items) setSavedVaultItems(v.items);
+          });
+        }
         // Non-blocking personalized 1200x630 WebP OG card cache in R2 (PIN-redacted when locked)
         if (nextHosted.manageToken) {
           void generateOgCardWebpBlob(config)
@@ -788,7 +1030,7 @@ export const StudioApp: React.FC = () => {
     const slug = sanitizeSlug(config.headline) || "invitation";
     const payload = {
       service: "invite-craft",
-      version: "2.3.0",
+      version: "2.4.0",
       exportedAt: new Date().toISOString(),
       config,
     };
@@ -1439,6 +1681,48 @@ export const StudioApp: React.FC = () => {
             <Bot size={13} />
             <span>AI / MCP</span>
           </button>
+          {creatorProfile ? (
+            <button
+              type="button"
+              className="st-gh-badge"
+              style={{ cursor: "pointer", fontWeight: 700 }}
+              onClick={() => setProfileModalOpen(true)}
+              title="Open your saved items, preferences & favorite Lyria tracks"
+            >
+              <span
+                style={{
+                  width: "16px",
+                  height: "16px",
+                  borderRadius: "999px",
+                  background: creatorProfile.avatarColor || "#2563EB",
+                  color: "#fff",
+                  display: "inline-grid",
+                  placeItems: "center",
+                  fontSize: "0.62rem",
+                }}
+              >
+                {creatorProfile.name.slice(0, 1).toUpperCase()}
+              </span>
+              <span>
+                {creatorProfile.name.split(" ")[0]} ({savedVaultItems.length})
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="st-gh-badge"
+              style={{ cursor: "pointer", fontWeight: 700 }}
+              onClick={() => {
+                pendingCreatorActionRef.current = null;
+                setCreatorRegActionLabel("save your preferences, drafts & favorite templates");
+                setCreatorRegModalOpen(true);
+              }}
+              title="Create a free Creator Profile to save templates & preferences across devices"
+            >
+              <UserPlus size={13} />
+              <span>Create Profile</span>
+            </button>
+          )}
         </div>
 
         {/* Mode Switcher: Quick Auto vs Full Custom Multi-Page */}
@@ -1531,12 +1815,53 @@ export const StudioApp: React.FC = () => {
             </div>
           )}
 
+          {!creatorProfile && !dismissedProfileBanner && (
+            <div
+              className="st-bento-card"
+              style={{
+                background: "var(--nl-accent-soft)",
+                borderColor: "var(--nl-accent)",
+                padding: "10px 12px",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "8px" }}>
+                <div style={{ fontSize: "0.76rem", lineHeight: 1.45 }}>
+                  <strong>Save templates for future use:</strong> Create a free profile to keep your
+                  brand defaults, 60 Lyria favorites &amp; saved drafts across phone and desktop.
+                </div>
+                <button
+                  type="button"
+                  className="st-icon-btn"
+                  aria-label="Dismiss profile tip"
+                  style={{ width: "22px", height: "22px" }}
+                  onClick={() => setDismissedProfileBanner(true)}
+                >
+                  <X size={12} />
+                </button>
+              </div>
+              <div style={{ marginTop: "8px", display: "flex", gap: "6px" }}>
+                <button
+                  type="button"
+                  className="st-publish-btn"
+                  style={{ padding: "5px 10px", fontSize: "0.72rem" }}
+                  onClick={() => {
+                    pendingCreatorActionRef.current = null;
+                    setCreatorRegActionLabel("save your templates, drafts & preferences");
+                    setCreatorRegModalOpen(true);
+                  }}
+                >
+                  <UserPlus size={12} /> Create Free Profile
+                </button>
+              </div>
+            </div>
+          )}
+
           {studioMode === "quick" ? (
             <>
-              {/* Bento Card 1: 40 Luxury Multi-Faith & Global Examples + 10 Signature Themes */}
+              {/* Bento Card 1: 64 Interactive Examples + 30 Signature Themes + 60 Google Lyria Soundtracks */}
               <section className="st-bento-card">
                 <div className="st-card-head">
-                  <h2 className="st-card-title">10 Luxury Themes &amp; {SHOWCASE_EXAMPLES.length} Examples</h2>
+                  <h2 className="st-card-title">{THEME_LIST.length} Signature Themes &amp; {SHOWCASE_EXAMPLES.length} Examples</h2>
                   <button
                     type="button"
                     className="st-small-btn"
@@ -1545,8 +1870,23 @@ export const StudioApp: React.FC = () => {
                     <Images size={13} /> {SHOWCASE_EXAMPLES.length} Examples
                   </button>
                 </div>
-                <div className="st-theme-grid">
-                  {THEME_LIST.map((t) => {
+                <div className="st-subtabs" style={{ marginBottom: "8px", gap: "4px" }}>
+                  {(["All", "Heritage", "Anime", "Meetings", "Social", "Announcements"] as const).map(
+                    (grp) => (
+                      <button
+                        key={grp}
+                        type="button"
+                        className={`st-subtab ${themeGroupFilter === grp ? "is-active" : ""}`}
+                        style={{ padding: "3px 7px", fontSize: "0.68rem" }}
+                        onClick={() => setThemeGroupFilter(grp)}
+                      >
+                        {grp}
+                      </button>
+                    )
+                  )}
+                </div>
+                <div className="st-theme-grid" style={{ maxHeight: "230px", overflowY: "auto", paddingRight: "2px" }}>
+                  {visibleThemes.map((t) => {
                     const active = config.themeId === t.id;
                     return (
                       <button
@@ -1571,27 +1911,63 @@ export const StudioApp: React.FC = () => {
                     );
                   })}
                 </div>
-                <div style={{ marginTop: "10px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+                <div style={{ marginTop: "10px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
                   <span className="st-card-sub">{THEMES[config.themeId].bestFor}</span>
-                  <button
-                    type="button"
-                    className="st-small-btn"
-                    onClick={() => handleSelectTheme(config.themeId, true)}
-                  >
-                    Load Sample
-                  </button>
+                  <div style={{ display: "flex", gap: "6px" }}>
+                    {creatorProfile && (
+                      <button
+                        type="button"
+                        className="st-small-btn"
+                        title="Apply your saved Creator Profile theme, soundtrack & host defaults"
+                        onClick={() => handleApplyProfileDefaults(creatorProfile.preferences)}
+                      >
+                        <Sparkles size={11} /> My Defaults
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="st-small-btn"
+                      onClick={() => handleSelectTheme(config.themeId, true)}
+                    >
+                      Load Sample
+                    </button>
+                  </div>
                 </div>
 
-                {/* Google Lyria Soundtrack Selector + Volume, Quiet Mode & Custom Upload */}
+                {/* 60-Track Google Lyria Soundtrack Selector + Genre Filter, Favorites, Volume & Custom Upload */}
                 <div className="st-music-box">
                   <div className="st-music-head">
                     <span className="st-music-badge">
-                      <Music2 size={12} /> {config.customMusicUrl ? "Custom Host Audio" : "Google Lyria Soundtrack"}
+                      <Music2 size={12} />{" "}
+                      {config.customMusicUrl
+                        ? "Custom Host Audio"
+                        : `Google Lyria (${LYRIA_TRACKS.length} Tracks)`}
                     </span>
-                    {!config.customMusicUrl && selectedLyriaTrack && (
-                      <span className="st-card-sub">{selectedLyriaTrack.instruments}</span>
-                    )}
+                    <select
+                      className="st-select"
+                      aria-label="Filter soundtrack genre"
+                      style={{ width: "auto", padding: "2px 6px", fontSize: "0.68rem" }}
+                      value={musicGenreFilter}
+                      onChange={(e) =>
+                        setMusicGenreFilter(e.target.value as "All" | "Favorites" | LyriaGenre)
+                      }
+                    >
+                      <option value="All">All Genres ({LYRIA_TRACKS.length})</option>
+                      <option value="Favorites">
+                        ♥ My Favorites ({creatorProfile?.preferences.favoriteTracks?.length ?? 0})
+                      </option>
+                      {LYRIA_GENRES.map((g) => (
+                        <option key={g} value={g}>
+                          {g}
+                        </option>
+                      ))}
+                    </select>
                   </div>
+                  {!config.customMusicUrl && selectedLyriaTrack && (
+                    <div className="st-card-sub" style={{ marginBottom: "6px" }}>
+                      {selectedLyriaTrack.genre} · {selectedLyriaTrack.instruments}
+                    </div>
+                  )}
                   <div className="st-music-row">
                     <select
                       className="st-select"
@@ -1610,13 +1986,58 @@ export const StudioApp: React.FC = () => {
                         }));
                       }}
                     >
-                      {LYRIA_TRACKS.map((track) => (
-                        <option key={track.id} value={track.id}>
-                          ♪ {track.title}
-                        </option>
-                      ))}
+                      {musicGenreFilter === "All" ? (
+                        LYRIA_GENRES.map((genre) => (
+                          <optgroup key={genre} label={genre}>
+                            {LYRIA_TRACKS.filter((t) => t.genre === genre).map((track) => (
+                              <option key={track.id} value={track.id}>
+                                ♪ {track.title}
+                              </option>
+                            ))}
+                          </optgroup>
+                        ))
+                      ) : (
+                        <>
+                          {selectedLyriaTrack &&
+                            !visibleLyriaTracks.some((t) => t.id === selectedLyriaTrack.id) && (
+                              <option value={selectedLyriaTrack.id}>
+                                ♪ {selectedLyriaTrack.title}
+                              </option>
+                            )}
+                          {visibleLyriaTracks.map((track) => (
+                            <option key={track.id} value={track.id}>
+                              ♪ {track.title}
+                            </option>
+                          ))}
+                        </>
+                      )}
                       <option value="none">Silent (No Music)</option>
                     </select>
+                    <button
+                      type="button"
+                      className="st-small-btn"
+                      title="Save this Google Lyria soundtrack to your Creator Profile favorites"
+                      disabled={!selectedLyriaTrack}
+                      style={
+                        selectedLyriaTrack &&
+                        creatorProfile?.preferences.favoriteTracks?.includes(selectedLyriaTrack.id)
+                          ? { color: "#e11d48", borderColor: "#e11d48" }
+                          : undefined
+                      }
+                      onClick={() => {
+                        if (selectedLyriaTrack) handleToggleFavoriteTrack(selectedLyriaTrack.id);
+                      }}
+                    >
+                      <Heart
+                        size={12}
+                        fill={
+                          selectedLyriaTrack &&
+                          creatorProfile?.preferences.favoriteTracks?.includes(selectedLyriaTrack.id)
+                            ? "currentColor"
+                            : "none"
+                        }
+                      />
+                    </button>
                     <button
                       type="button"
                       className={`st-music-preview-btn ${studioAudioPlaying ? "is-playing" : ""}`}
@@ -2815,6 +3236,28 @@ export const StudioApp: React.FC = () => {
                         onChange={(e) => updateConfig("rsvpPrompt", e.target.value)}
                       />
                     </label>
+                    <div className="st-field-row">
+                      <label className="st-label">
+                        Accept / Congrats Button Label (optional)
+                        <input
+                          className="st-input"
+                          value={config.rsvpAcceptLabel ?? ""}
+                          maxLength={48}
+                          placeholder="e.g. Confirm Seat · or · Send Congrats!"
+                          onChange={(e) => updateConfig("rsvpAcceptLabel", e.target.value)}
+                        />
+                      </label>
+                      <label className="st-label">
+                        Decline / Remote Button Label (optional)
+                        <input
+                          className="st-input"
+                          value={config.rsvpDeclineLabel ?? ""}
+                          maxLength={48}
+                          placeholder="e.g. Livestream Only · or · Send Wishes"
+                          onChange={(e) => updateConfig("rsvpDeclineLabel", e.target.value)}
+                        />
+                      </label>
+                    </div>
                     <label className="st-label">
                       RSVP Deadline Note
                       <input
@@ -3181,6 +3624,16 @@ export const StudioApp: React.FC = () => {
               <Link2 size={13} />
               {displayUrlShort}
             </span>
+            <button
+              type="button"
+              className="st-share-btn"
+              disabled={savingDraftToProfile}
+              onClick={handleSaveDraftToProfile}
+              title="Save this work-in-progress draft to your cloud Creator Profile"
+            >
+              <Save size={14} />
+              {savingDraftToProfile ? "Saving..." : "Save Draft"}
+            </button>
             <button type="button" className="st-share-btn" onClick={() => void handleCopyShareLink()}>
               {copiedLink ? <Check size={14} /> : <Copy size={14} />}
               {copiedLink ? "Copied" : "Copy Link"}
@@ -3307,10 +3760,10 @@ export const StudioApp: React.FC = () => {
             <div className="st-modal-head">
               <div>
                 <h2>
-                  Explore {SHOWCASE_EXAMPLES.length} Luxury Multi-Faith &amp; Global Examples
+                  Explore {SHOWCASE_EXAMPLES.length} Interactive Templates ({THEME_LIST.length} Themes · {LYRIA_TRACKS.length} Lyria Tracks)
                 </h2>
                 <span className="st-card-sub">
-                  Zero generic templates — every example ships with bespoke 1-of-1 editorial WebP art, a matched Google Lyria instrumental soundtrack, verified Google Maps &amp; per-event PINs.
+                  World Faiths, Global Weddings, Anime &amp; Pop Culture, Modern Meetings, Casual Get-Togethers &amp; Announcements — each with 1-of-1 WebP art &amp; matched Google Lyria audio.
                 </span>
               </div>
               <button type="button" className="st-icon-btn" onClick={() => setExamplesModalOpen(false)}>
@@ -3323,7 +3776,7 @@ export const StudioApp: React.FC = () => {
               className="st-examples-search"
               value={exampleQuery}
               onChange={(e) => setExampleQuery(e.target.value)}
-              placeholder="Search Christian, Orthodox, Judaism, Passover, Islam, Qawwali, Hindu, Sikh, Shinto, Sofreh, Jain, Parsi, Hanok, Santorini, Owambe, Château..."
+              placeholder="Search Anime, Keynote, Hackathon, Housewarming, Book Club, Announcement, Christian, Judaism, Islam, Hindu, Sikh..."
             />
 
             <div className="st-subtabs" style={{ marginTop: "2px" }}>
@@ -3348,16 +3801,50 @@ export const StudioApp: React.FC = () => {
             <div className="st-examples-grid">
               {filteredExamples.map((ex) => {
                 const track = resolveMusicTrack(ex.musicPreset);
+                const isSaved = Boolean(
+                  creatorProfile?.preferences.bookmarkedTemplates?.includes(ex.id)
+                );
                 return (
-                  <button
+                  <div
                     key={ex.id}
-                    type="button"
                     className="st-example-card"
+                    role="button"
+                    tabIndex={0}
                     onClick={() => handleLoadExample(ex)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        handleLoadExample(ex);
+                      }
+                    }}
                   >
                     <div className="st-example-img-wrap">
                       <img src={resolveShowcaseUrl(ex.previewImage)} alt={ex.title} loading="lazy" />
                       <span className="st-example-badge">{ex.badge}</span>
+                      <button
+                        type="button"
+                        aria-label={isSaved ? `Remove ${ex.title} bookmark` : `Save ${ex.title} to Profile`}
+                        onClick={(e) => handleToggleBookmarkTemplate(ex, e)}
+                        style={{
+                          position: "absolute",
+                          top: "8px",
+                          right: "8px",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "4px",
+                          padding: "4px 8px",
+                          borderRadius: "999px",
+                          border: "none",
+                          background: isSaved ? "#059669" : "rgba(15,23,42,0.72)",
+                          color: "#fff",
+                          fontSize: "0.66rem",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        <Bookmark size={10} fill={isSaved ? "currentColor" : "none"} />
+                        {isSaved ? "Saved" : "Save"}
+                      </button>
                     </div>
                     <div className="st-example-meta">
                       <strong>{ex.title}</strong>
@@ -3370,7 +3857,7 @@ export const StudioApp: React.FC = () => {
                         </span>
                       )}
                     </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>
@@ -3577,7 +4064,7 @@ export const StudioApp: React.FC = () => {
         }}
       />
 
-      {/* Creator Registration Gate (Zero barrier to browse/edit; registers free on Publish/Export) */}
+      {/* Creator Profile Signup / Sign-In Gate */}
       <NlRegistrationModal
         open={creatorRegModalOpen}
         mode="creator"
@@ -3587,13 +4074,79 @@ export const StudioApp: React.FC = () => {
           setCreatorRegModalOpen(false);
           pendingCreatorActionRef.current = null;
         }}
+        onProfileAuthenticated={(prof, items) => {
+          setCreatorProfile(prof);
+          setSavedVaultItems(items);
+          if (prof.preferences.studioUiTheme) {
+            setStudioTheme(prof.preferences.studioUiTheme);
+          }
+        }}
         onRegistered={(user) => {
           setCreatorRegModalOpen(false);
-          showToast(`Welcome to NavigatorsLab, ${user.name}!`);
+          showToast(`Welcome, ${user.name}! Your Creator Profile is active.`);
           const next = pendingCreatorActionRef.current;
           pendingCreatorActionRef.current = null;
           if (next) next();
         }}
+      />
+
+      {/* Creator Profile & Saved Items Vault Modal */}
+      <CreatorProfileModal
+        open={profileModalOpen}
+        profile={creatorProfile}
+        items={savedVaultItems}
+        currentConfig={config}
+        onClose={() => setProfileModalOpen(false)}
+        onProfileUpdated={setCreatorProfile}
+        onItemsUpdated={setSavedVaultItems}
+        onLoadSavedItem={(item, asDuplicate) => {
+          setConfig(item.config);
+          setCoverResetKey((k) => k + 1);
+          if (!asDuplicate && item.itemType === "published" && item.slug && item.manageToken) {
+            const nextHosted: HostedState = {
+              slug: item.slug,
+              shareUrl: item.shareUrl,
+              manageToken: item.manageToken,
+              mode: "hosted",
+            };
+            setHosted(nextHosted);
+            setCustomSlugInput(item.slug);
+            localStorage.setItem(STORAGE_HOSTED_KEY, JSON.stringify(nextHosted));
+            saveToHostVault({
+              slug: item.slug,
+              headline: item.title,
+              shareUrl: item.shareUrl,
+              manageToken: item.manageToken,
+              updatedAt: item.updatedAt,
+            });
+            showToast(`Loaded published invite "${item.title}" — ready to edit or manage RSVPs!`);
+          } else {
+            setHosted(null);
+            setCustomSlugInput("");
+            localStorage.removeItem(STORAGE_HOSTED_KEY);
+            showToast(
+              asDuplicate
+                ? `Duplicated "${item.title}" as a fresh draft!`
+                : `Loaded saved draft "${item.title}"!`
+            );
+          }
+        }}
+        onLoadBookmarkedTemplate={(ex) => handleLoadExample(ex)}
+        onApplyMusicTrack={(trackId) => {
+          setConfig((prev) => ({
+            ...prev,
+            musicPreset: trackId,
+            customMusicUrl: "",
+            features: { ...prev.features, ambientMusic: true },
+          }));
+        }}
+        onApplyDefaultsToStudio={handleApplyProfileDefaults}
+        onSignedOut={() => {
+          setCreatorProfile(null);
+          setSavedVaultItems([]);
+          showToast("Signed out of your Creator Profile.");
+        }}
+        onToast={showToast}
       />
 
       {/* AI Agents & Remote MCP Quick-Connect Modal */}

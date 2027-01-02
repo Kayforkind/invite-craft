@@ -322,6 +322,106 @@ export const DefaultStoryBackdrop: React.FC<{ themeId: ThemeId; index: number }>
       ["#621431", "#D98A4E", "#FFF1E6"],
       ["#4D0F27", "#9D2452", "#FCEBE3"],
     ],
+    "anime-sakura-cel": [
+      ["#DB2777", "#F472B6", "#FFF5F7"],
+      ["#0284C7", "#7DD3FC", "#FCE7F3"],
+      ["#9D174D", "#F9A8D4", "#FFF9FB"],
+    ],
+    "shonen-cyber-neon": [
+      ["#120B29", "#EC4899", "#22D3EE"],
+      ["#0B081B", "#7C3AED", "#38BDF8"],
+      ["#1E1138", "#DB2777", "#67E8F9"],
+    ],
+    "shoujo-starlight": [
+      ["#2E1A47", "#A855F7", "#FCE7F3"],
+      ["#4C1D95", "#EC4899", "#F3E8FF"],
+      ["#1B0F2E", "#7E22CE", "#FDF9FF"],
+    ],
+    "manga-ink-vermilion": [
+      ["#171717", "#DC2626", "#F7F4EC"],
+      ["#262626", "#991B1B", "#FAF8F3"],
+      ["#404040", "#EF4444", "#FEE2E2"],
+    ],
+    "swiss-editorial": [
+      ["#111111", "#EA580C", "#F5F4F0"],
+      ["#27272A", "#F97316", "#F8F7F4"],
+      ["#18181B", "#C2410C", "#FFEDD5"],
+    ],
+    "founder-obsidian": [
+      ["#0B0F19", "#6366F1", "#38BDF8"],
+      ["#05070D", "#4F46E5", "#E0E7FF"],
+      ["#121829", "#818CF8", "#7DD3FC"],
+    ],
+    "boardroom-frost": [
+      ["#0F172A", "#1D4ED8", "#EFF6FF"],
+      ["#1E293B", "#0284C7", "#F8FAFC"],
+      ["#172554", "#3B82F6", "#E2E8F0"],
+    ],
+    "hackathon-matrix": [
+      ["#07130F", "#10B981", "#34D399"],
+      ["#030A08", "#059669", "#D1FAE5"],
+      ["#0E1F18", "#34D399", "#ECFDF5"],
+    ],
+    "academic-oxford": [
+      ["#143024", "#B88A38", "#FBF9F4"],
+      ["#0B1D15", "#1E4635", "#F3E2B8"],
+      ["#1E4635", "#D4A64E", "#F4ECE0"],
+    ],
+    "lofi-matcha-cafe": [
+      ["#2F221A", "#4D7C4D", "#FAF6EE"],
+      ["#4D7C4D", "#A16207", "#F3EAD8"],
+      ["#1D140F", "#6B8E6B", "#ECF3EA"],
+    ],
+    "amalfi-citrus": [
+      ["#1E3A8A", "#1D4ED8", "#FEF9C3"],
+      ["#172554", "#CA8A04", "#FEFCF5"],
+      ["#1D4ED8", "#EAB308", "#EFF6FF"],
+    ],
+    "synthwave-arcade": [
+      ["#1E1038", "#F43F5E", "#2DD4BF"],
+      ["#0F071F", "#A855F7", "#F472B6"],
+      ["#120924", "#E11D48", "#5EEAD4"],
+    ],
+    "varsity-stadium": [
+      ["#064E3B", "#047857", "#FEF08A"],
+      ["#022C22", "#D97706", "#F6FBF8"],
+      ["#047857", "#F59E0B", "#FEF3C7"],
+    ],
+    "velvet-speakeasy": [
+      ["#23120B", "#7C2D12", "#F6D9A8"],
+      ["#140905", "#D97706", "#FBF7F2"],
+      ["#451A03", "#B45309", "#FEF3C7"],
+    ],
+    "autumn-harvest": [
+      ["#7C2D12", "#9A3412", "#FDE8C8"],
+      ["#451A03", "#657B5D", "#FCF8F2"],
+      ["#9A3412", "#D97706", "#F5ECE3"],
+    ],
+    "pastel-cloud-nursery": [
+      ["#3B82F6", "#93C5FD", "#FCECF2"],
+      ["#EC4899", "#F9A8D4", "#F0F7FF"],
+      ["#60A5FA", "#FBCFE8", "#FCFDFE"],
+    ],
+    "nordic-birch": [
+      ["#3F5E56", "#A67C52", "#F3EFE9"],
+      ["#27312E", "#64748B", "#FAF8F4"],
+      ["#52756C", "#C4A484", "#ECE8E0"],
+    ],
+    "watercolor-storybook": [
+      ["#B45B6E", "#6B8E78", "#FBF5F3"],
+      ["#6B8E78", "#D98FA0", "#FDF9F7"],
+      ["#8F4354", "#9DC0A8", "#F8E9EC"],
+    ],
+    "desert-terracotta": [
+      ["#9A3412", "#C2410C", "#FEF3C7"],
+      ["#66200A", "#0D9488", "#FDF8F3"],
+      ["#C2410C", "#14B8A6", "#FFEDD5"],
+    ],
+    "tropical-sunset-cove": [
+      ["#0F4C5C", "#0E7490", "#FFF7ED"],
+      ["#082F3A", "#EA580C", "#F6FCFD"],
+      ["#0E7490", "#F97316", "#ECFEFF"],
+    ],
   };
 
   const stops = palettes[themeId][index % 3] ?? ["#6B1226", "#C99A49", "#FBF5F0"];

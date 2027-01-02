@@ -30,6 +30,27 @@ export const THEME_IDS = [
   "saffron-royal",
   "kyoto-cedar",
   "hacienda-terracotta",
+  // +20 Signature Themes (v2.4.0): Anime, Modern Meetings, Social Get-Togethers & Announcements
+  "anime-sakura-cel",
+  "shonen-cyber-neon",
+  "shoujo-starlight",
+  "manga-ink-vermilion",
+  "swiss-editorial",
+  "founder-obsidian",
+  "boardroom-frost",
+  "hackathon-matrix",
+  "academic-oxford",
+  "lofi-matcha-cafe",
+  "amalfi-citrus",
+  "synthwave-arcade",
+  "varsity-stadium",
+  "velvet-speakeasy",
+  "autumn-harvest",
+  "pastel-cloud-nursery",
+  "nordic-birch",
+  "watercolor-storybook",
+  "desert-terracotta",
+  "tropical-sunset-cove",
 ] as const;
 
 export type ThemeId = (typeof THEME_IDS)[number];
@@ -62,6 +83,7 @@ export const PARTICLE_STYLES = [
 export type ParticleStyle = (typeof PARTICLE_STYLES)[number];
 
 export const MUSIC_PRESETS = [
+  // Original 10 Google Lyria tracks
   "cathedral-strings",
   "jerusalem-klezmer-harp",
   "andalusian-oud-nay",
@@ -72,6 +94,57 @@ export const MUSIC_PRESETS = [
   "botanical-piano-celesta",
   "midnight-jazz-lounge",
   "sanctuary-peace-strings",
+  // +50 Google Lyria 4 studio tracks (v2.4.0 -> 60 total)
+  "abbey-bell-harp",
+  "klezmer-clarinet-joy",
+  "desert-qanun-lute",
+  "temple-bansuri-tanpura",
+  "zen-shakuhachi-rain",
+  "anime-sakura-orchestra",
+  "shinkai-sky-piano",
+  "shonen-battle-strings",
+  "cyber-tokyo-synth",
+  "lofi-anime-rain",
+  "shamisen-matsuri-beat",
+  "shoujo-starlight-celesta",
+  "arcade-chiptune-guild",
+  "mecha-horizon-brass",
+  "slice-of-life-ukulele",
+  "keynote-minimal-pulse",
+  "founder-glass-ambient",
+  "hackathon-deep-focus",
+  "swiss-marimba-grid",
+  "product-reveal-swell",
+  "ai-horizon-arp",
+  "boardroom-felt-rhodes",
+  "startup-launch-uplift",
+  "design-studio-plucks",
+  "townhall-warm-groove",
+  "matcha-lofi-vinyl",
+  "rooftop-sunset-house",
+  "amalfi-mandolin-breeze",
+  "friendsgiving-folk-guitar",
+  "speakeasy-velvet-sax",
+  "stadium-brass-fanfare",
+  "run-club-morning-funk",
+  "backyard-indie-strum",
+  "book-club-cello-tea",
+  "patio-bossa-nova",
+  "nursery-lullaby-musicbox",
+  "new-home-morning-acoustic",
+  "champagne-toast-sparkle",
+  "oxford-baroque-strings",
+  "save-the-date-waltz",
+  "studio-opening-fanfare",
+  "indie-trailer-epic",
+  "pastel-flute-harp",
+  "persian-santur-garden",
+  "afrobeats-highlife-gold",
+  "korean-gayageum-silk",
+  "celtic-highland-harp",
+  "parisian-musette-strings",
+  "caribbean-steelpan-cove",
+  "viennese-ballroom-waltz",
   "none",
   // Legacy preset IDs retained for backward compatibility with previously published D1 invites
   "royal-harp",
@@ -345,6 +418,8 @@ export const inviteConfigSchema = z.object({
   // RSVP configuration
   rsvpHeading: z.string().max(60).default("Kindly Respond"),
   rsvpPrompt: z.string().max(140).default("Will you be celebrating with us?"),
+  rsvpAcceptLabel: z.string().max(48).default(""),
+  rsvpDeclineLabel: z.string().max(48).default(""),
   rsvpDeadline: z.string().max(60).default(""),
   rsvpEmailFallback: z.string().max(120).default(""),
   rsvpCollectDietary: z.boolean().default(true),
@@ -559,6 +634,98 @@ export interface PublishedInviteMeta {
   updatedAt: string;
 }
 
+// =========================================================================
+// Creator Profiles, Saved Preferences & Cloud Items Vault (v2.4.0)
+// =========================================================================
+
+export const creatorPreferencesSchema = z.object({
+  defaultThemeId: z.enum(THEME_IDS).default("cathedral-gold"),
+  defaultMusicPreset: z.enum(MUSIC_PRESETS).default("cathedral-strings"),
+  defaultGuestLocale: z.enum(GUEST_LOCALES).default("en"),
+  defaultHostSignature: z.string().max(110).default(""),
+  defaultLocation: z.string().max(80).default(""),
+  defaultPinEnabled: z.boolean().default(true),
+  studioUiTheme: z.enum(["bento", "blueprint"]).default("bento"),
+  favoriteTracks: z.array(z.enum(MUSIC_PRESETS)).max(60).default([]),
+  bookmarkedTemplates: z.array(z.string().max(64)).max(80).default([]),
+});
+
+export type CreatorPreferences = z.infer<typeof creatorPreferencesSchema>;
+
+export const DEFAULT_CREATOR_PREFERENCES: CreatorPreferences = {
+  defaultThemeId: "cathedral-gold",
+  defaultMusicPreset: "cathedral-strings",
+  defaultGuestLocale: "en",
+  defaultHostSignature: "",
+  defaultLocation: "",
+  defaultPinEnabled: true,
+  studioUiTheme: "bento",
+  favoriteTracks: [],
+  bookmarkedTemplates: [],
+};
+
+export const profileSignupSchema = z.object({
+  name: z.string().trim().min(2, "Enter your name (at least 2 characters)").max(80),
+  email: z.string().trim().email("Enter a valid email address").max(140),
+  password: z.string().min(8, "Password must be at least 8 characters").max(128),
+  location: z.string().trim().max(80).default(""),
+  avatarColor: z.string().regex(HEX_COLOR_RE).default("#2563EB"),
+  preferences: creatorPreferencesSchema.partial().optional(),
+  vid: z.string().max(48).optional(),
+  source: z.string().max(48).optional(),
+});
+
+export const profileLoginSchema = z.object({
+  email: z.string().trim().email("Enter a valid email address").max(140),
+  password: z.string().min(1, "Enter your password").max(128),
+});
+
+export const profilePreferencesPatchSchema = z.object({
+  name: z.string().trim().min(2).max(80).optional(),
+  location: z.string().trim().max(80).optional(),
+  avatarColor: z.string().regex(HEX_COLOR_RE).optional(),
+  preferences: creatorPreferencesSchema.partial().optional(),
+});
+
+export const profilePasswordChangeSchema = z.object({
+  currentPassword: z.string().min(1).max(128),
+  newPassword: z.string().min(8, "New password must be at least 8 characters").max(128),
+});
+
+export const profileSaveItemSchema = z.object({
+  id: z.string().max(64).optional(),
+  itemType: z.enum(["draft", "published"]).default("draft"),
+  title: z.string().trim().min(1).max(90).optional(),
+  slug: z.string().trim().max(48).default(""),
+  shareUrl: z.string().trim().max(260).default(""),
+  manageToken: z.string().trim().max(120).default(""),
+  config: inviteConfigSchema,
+});
+
+export interface CreatorProfilePublic {
+  email: string;
+  name: string;
+  location: string;
+  avatarColor: string;
+  preferences: CreatorPreferences;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreatorSavedItem {
+  id: string;
+  itemType: "draft" | "published";
+  title: string;
+  occasion: string;
+  themeId: ThemeId;
+  slug: string;
+  shareUrl: string;
+  manageToken: string;
+  config: InviteConfig;
+  createdAt: string;
+  updatedAt: string;
+}
+
 const RESERVED_SLUGS = new Set([
   "api",
   "admin",
@@ -583,6 +750,8 @@ const RESERVED_SLUGS = new Set([
   "security",
   "support",
   "gallery",
+  "profile",
+  "account",
 ]);
 
 export function sanitizeSlug(input: string): string {

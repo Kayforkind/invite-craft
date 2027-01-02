@@ -4,27 +4,28 @@
 
 <img alt="InviteCraft by NavigatorsLab" src="https://img.shields.io/badge/NAVIGATORSLAB-INVITECRAFT%20STUDIO-0f172a?style=for-the-badge&labelColor=059669" />
 
-<h1>InviteCraft — Interactive Cultural &amp; Multi-Faith Digital Invitation Studio</h1>
+<h1>InviteCraft — Interactive Cultural, Anime, Meeting &amp; Announcement Studio</h1>
 
 <p>
-  <strong>Turn any wedding, Ramadan Iftar, Nikah, Hanukkah, Chuppah, Orthodox Crowning, Diwali, Shinto ceremony, Quinceañera, or 2030 gala into a tactile, interactive mobile &amp; desktop invitation — complete with 17 hands-on cultural rituals, 12 cover opening animations, 60fps canvas motion graphics, 10 Google Lyria soundtracks, per-event PIN privacy, live RSVP analytics, and a built-in Remote MCP Server for AI agents.</strong>
+  <strong>Turn any wedding, Ramadan Iftar, Nikah, Hanukkah, Diwali, anime watch-party, modern product keynote, hackathon, housewarming, or life announcement into a tactile, interactive mobile &amp; desktop invitation — complete with 64 unique-cover templates, 30 signature themes, 19 hands-on rituals, 12 cover transitions, 14 60fps motion atmospheres, 60 Google Lyria 4 soundtracks, Creator Profiles with cloud saved drafts &amp; preferences, per-event PIN privacy, live RSVP analytics, and a built-in Remote MCP Server for AI agents.</strong>
 </p>
 
 <p>
   <a href="https://navigatorslab.com/invite/"><img alt="Live Studio" src="https://img.shields.io/badge/Live_Studio-navigatorslab.com%2Finvite-059669?style=flat-square" /></a>
-  <a href="https://navigatorslab.com/invite/gallery"><img alt="40 Cultural Templates" src="https://img.shields.io/badge/Templates-40_Multi--Faith_%26_Global-b45309?style=flat-square" /></a>
+  <a href="https://navigatorslab.com/invite/gallery"><img alt="64 Interactive Templates" src="https://img.shields.io/badge/Templates-64_Unique_Covers-b45309?style=flat-square" /></a>
+  <a href="https://navigatorslab.com/invite/"><img alt="60 Google Lyria Tracks" src="https://img.shields.io/badge/Google_Lyria-60_Soundtracks-7c3aed?style=flat-square" /></a>
   <a href="https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=InviteCraft%20Studio&connectorUrl=https%3A%2F%2Fnavigatorslab.com%2Finvite%2Fmcp"><img alt="Add to Claude" src="https://img.shields.io/badge/Add_to-Claude_MCP-D97757?style=flat-square&logo=claude&logoColor=white" /></a>
   <a href="https://registry.modelcontextprotocol.io/v0/servers?search=io.github.Kayforkind/invite-craft"><img alt="Official MCP Registry" src="https://img.shields.io/badge/Official_MCP_Registry-Active-2563eb?style=flat-square" /></a>
   <a href="https://glama.ai/mcp/connectors/com.navigatorslab/invite-craft-studio"><img alt="InviteCraft Studio MCP connector" src="https://glama.ai/mcp/connectors/com.navigatorslab/invite-craft-studio/badges/score.svg" /></a>
   <a href="https://mcpservers.org/servers/kayforkind/invite-craft"><img alt="Listed on mcpservers.org" src="https://mcpservers.org/badge.svg" height="20" /></a>
   <a href="https://github.com/Kayforkind/invite-craft/actions/workflows/ci.yml"><img alt="InviteCraft CI" src="https://github.com/Kayforkind/invite-craft/actions/workflows/ci.yml/badge.svg" /></a>
-  <a href="https://github.com/Kayforkind/invite-craft/releases/tag/v2.3.0"><img alt="Release v2.3.0" src="https://img.shields.io/badge/Release-v2.3.0-0ea5e9?style=flat-square" /></a>
+  <a href="https://github.com/Kayforkind/invite-craft/releases/tag/v2.4.0"><img alt="Release v2.4.0" src="https://img.shields.io/badge/Release-v2.4.0-0ea5e9?style=flat-square" /></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-334155?style=flat-square" /></a>
 </p>
 
 <p>
   <a href="https://navigatorslab.com/invite/"><strong>Try Live Studio →</strong></a> ·
-  <a href="https://navigatorslab.com/invite/gallery"><strong>Explore 40 Live Examples</strong></a> ·
+  <a href="https://navigatorslab.com/invite/gallery"><strong>Explore 64 Live Examples</strong></a> ·
   <a href="https://github.com/Kayforkind/invite-craft/releases/download/v2.3.0/invitecraft-showcase.mp4"><strong>Watch 1080p Showcase Video</strong></a> ·
   <a href="docs/HOW_TO_USE.md"><strong>Creator Guide</strong></a> ·
   <a href="docs/AI_AGENTS.md"><strong>AI Agents &amp; MCP</strong></a> ·
@@ -98,10 +99,11 @@ Instead of swapping background colors on a single generic layout, every InviteCr
 
 | Pillar | What Ships Out of the Box |
 |---|---|
-| **40 Luxury Cultural Templates** | Zero basic templates. Full coverage across **Christian (6)**, **Judaism (5)**, **Islam (5)**, **Hindu & Dharmic (5)**, **World Faiths (5)**, **Global Weddings (6)**, **Milestones & Galas (5)**, and **Arts, Honors & Tributes (3)** — each with unique editorial WebP artwork. |
+| **64 Templates & 30 Themes** | Full coverage across **12 categories**: **Christian (6)**, **Judaism (5)**, **Islam (5)**, **Hindu & Dharmic (5)**, **World Faiths (5)**, **Global Weddings (6)**, **Milestones & Galas (5)**, **Arts, Honors & Tributes (3)**, **Anime & Pop Culture (4)**, **Modern Meetings & Tech (6)**, **Social & Get-Togethers (7)**, and **Announcements & Launches (7)** — paired with **30 signature themes** (including 4 Anime palettes, Swiss Editorial, Founder Obsidian, Matcha Cafe, Pastel Nursery & Nordic Birch) and 64 unique editorial WebP covers. |
 | **12 Tactile Cover Transitions & 8 Frames** | Twin Gothic Cathedral Doors, Velvet Parochet Curtain, Crescent & Fanous Dusk Gate, Andalusian Emerald Arch, Marigold Toran, Cedar Shoji Sliding Doors, 3D Leather Folio, Heirloom Wax Seal, Botanical Gatefold, Ballroom Curtain, Art Deco VIP Pass, and 2030 Holographic Prism. |
-| **17 Hands-On Interactive Rituals** | Ramadan Maghrib Sunset & Fanous, Eid Hilal Sighting, Nikah Covenant Seal, Cathedral Unity Candles, Greek Orthodox 3× Stefana Crowns, 9-Branch Menorah & Dreidel, Chuppah Glass, Torah Scroll Unroll, Passover Seder Plate, Hindu 5 Brass Diyas, Sikh 4 Laavan, Persian Sofreh Sugar Cones, Ceremonial Tea/Sake Pour, Sacred Lotus, Silk Tassel, Fiesta/Owambe Burst, and Spatial Hologram Scan. |
-| **10 Google Lyria Soundtracks + Uploads** | Studio-mastered acoustic loops (Cathedral Organ, Jerusalem Harp, Andalusian Oud & Ney, Raag Yaman Sitar, Kyoto Koto, Villa Harp, Hacienda Guitar, Felt Piano, Midnight Jazz, Sanctuary Strings) + custom MP3/M4A upload (`<= 2 MB`, magic-byte verified) + quiet-ceremony start-muted toggle. |
+| **19 Hands-On Interactive Rituals** | Ramadan Maghrib Sunset & Fanous, Eid Hilal Sighting, Nikah Covenant Seal, Cathedral Unity Candles, Greek Orthodox 3× Stefana Crowns, 9-Branch Menorah & Dreidel, Chuppah Glass, Torah Scroll Unroll, Passover Seder Plate, Hindu 5 Brass Diyas, Sikh 4 Laavan, Persian Sofreh Sugar Cones, Ceremonial Tea/Sake Pour, Sacred Lotus, Silk Tassel, Fiesta/Owambe Burst, Spatial Hologram Scan, **Anime Sakura Hanko Stamp**, and **Keynote/Heirloom Envelope Unseal**. |
+| **60 Google Lyria 4 Soundtracks + Uploads** | 60 studio-mastered seamless acoustic & instrumental loops organized across **6 genres** (*Sacred & Heritage*, *Anime & J-Pop*, *Modern Keynote & Tech*, *Social & Get-Togethers*, *Announcements & Milestones*, *Global Weddings & Galas*) with `♥` favorites + custom MP3/M4A upload (`<= 2 MB`, magic-byte verified) + start-muted toggle. |
+| **Creator Profiles & Cloud Saved Vault** | PBKDF2-protected free accounts (`POST /api/profile/signup` & `login`) where creators save **Work-in-Progress Drafts**, auto-synced **Published Invitations** (edit or manage RSVPs on any phone/desktop without pasting keys), **Bookmarked Templates**, **Favorite Lyria Soundtracks**, and 1-click **Brand & Theme Defaults** for future events. |
 | **10-Language Guest UI & 13 Scripts** | Full guest UI localization (`en`, `ar`, `ur`, `he`, `fa`, `hi`, `es`, `fr`, `zh`, `ja`) with automatic `dir="rtl"` mirroring and a 1-tap guest switcher pill, plus 13 bilingual heirloom calligraphy headers. |
 | **Mobile-First + Share Everywhere** | Auto-responsive across cell phone & desktop (`0px` overflow), direct `?template=<id>` Studio & Gallery deep-links, **1-click `9:16` Vertical PNG Story Card** & **`1080×1920` Guest QR Entry Pass PNG** exporters, dynamic personalized **`1200×630` WebP OG cards** cached in R2 (PIN-redacted when locked), **Personalized Family Magic Links** (`?to=Dr.+%26+Mrs.+Khan&seats=4`), **Google Maps / Apple Maps / Waze**, **RFC 5545 `.ics` Calendar** with 24h & 2h reminders, **Archival Offline HTML Export** (inline base64 WebP hero + vanilla SVG/JS cultural rituals), and **JSON Project Backup / Import**. |
 | **PIN Privacy, Door Check-In, Planner Board & Photo Drop** | Server-redacted **Main & Per-Event PINs** (PBKDF2-HMAC-SHA256) with **Forgot-PIN Recovery**, zero-duplicate **Self-Service RSVP Editing** (`?rsvp=`), **1-Tap Door Check-In & Table Seating Assignments**, a revocable **Read-Only Caterer & Event Planner Board** (`?planner=<token>`, personal notes stripped), moderated **Blessings Wall** & **EXIF-Free Guest Photo Keepsake Drop**, and a daily **Cloudflare Cron (`0 4 * * *`)** pruning rate limits & scrubbing expired PII after 14 days. |

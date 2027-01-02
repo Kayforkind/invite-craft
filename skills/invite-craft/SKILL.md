@@ -1,11 +1,11 @@
 ---
 name: invite-craft
-description: "Create, preview, publish, and manage culturally-authentic interactive digital invitations via InviteCraft Studio's Remote MCP Server (https://navigatorslab.com/invite/mcp) or REST API: 40 multi-faith & global templates, 12 tactile cover transitions, 17 hands-on cultural rituals, 10 Google Lyria soundtracks, 13 bilingual/RTL calligraphy headers, per-event SHA-256 PINs, personalized family magic links, and live RSVP analytics."
+description: "Create, preview, publish, and manage interactive digital invitations & announcements via InviteCraft Studio's Remote MCP Server (https://navigatorslab.com/invite/mcp) or REST API: 64 templates across 12 categories (multi-faith, anime, modern meetings, social get-togethers, announcements), 30 themes, 12 tactile cover transitions, 19 hands-on rituals, 60 Google Lyria soundtracks, 13 bilingual/RTL calligraphy headers, per-event SHA-256 PINs, personalized family magic links, and live RSVP analytics."
 ---
 
 # InviteCraft Studio — AI-Agent Skill
 
-Use this skill whenever the user wants to design, preview, publish, personalize, or track an interactive digital invitation for a wedding, Ramadan Iftar, Eid, Nikah, Hanukkah, Bar/Bat Mitzvah, Passover Seder, Greek Orthodox wedding, Hindu palace wedding, Diwali, Sikh Anand Karaj, Shinto/Buddhist ceremony, Persian Sofreh Aghd, Quinceañera, baby shower, black-tie gala, or 2030 futuristic summit.
+Use this skill whenever the user wants to design, preview, publish, personalize, or track an interactive digital invitation or announcement for a wedding, Ramadan Iftar, Eid, Nikah, Hanukkah, Bar/Bat Mitzvah, Passover Seder, Greek Orthodox wedding, Hindu palace wedding, Diwali, Sikh Anand Karaj, Shinto/Buddhist ceremony, Persian Sofreh Aghd, anime watch-party, cosplay meet-up, product launch keynote, hackathon, boardroom meeting, housewarming, book club, moving/birth/engagement/startup announcement, Quinceañera, baby shower, black-tie gala, or 2030 futuristic summit.
 
 ## 1. Connect the Remote MCP Server (Recommended — Zero Local Install)
 
@@ -23,13 +23,13 @@ Add `https://navigatorslab.com/invite/mcp` as a Streamable HTTP MCP server:
 
 If MCP is unavailable, use the public discovery endpoints directly over HTTPS:
 - Agent manifest: `https://navigatorslab.com/invite/llms.txt`
-- Live 40-template cultural catalog JSON: `https://navigatorslab.com/invite/api/catalog`
+- Live 64-template catalog JSON: `https://navigatorslab.com/invite/api/catalog`
 - OpenAPI 3.1 spec: `https://navigatorslab.com/invite/api/openapi.json`
 
 ## 2. Standard Agent Workflow (4 Steps)
 
-1. **Discover exact cultural IDs (`list_cultural_catalog`):**
-   - Pass `query` (e.g., `"ramadan"`, `"hanukkah"`, `"orthodox"`, `"diwali"`, `"shinto"`, `"2030"`) or `category` (`Christian`, `Judaism`, `Islam`, `Hindu & Dharmic`, `World Faiths`, `Global Weddings`, `Milestones & Galas`, `Arts, Honors & Tributes`).
+1. **Discover exact cultural & modern IDs (`list_cultural_catalog`):**
+   - Pass `query` (e.g., `"anime"`, `"keynote"`, `"hackathon"`, `"announcement"`, `"ramadan"`, `"hanukkah"`, `"orthodox"`, `"diwali"`, `"shinto"`) or `category` (`Christian`, `Judaism`, `Islam`, `Hindu & Dharmic`, `World Faiths`, `Global Weddings`, `Milestones & Galas`, `Arts, Honors & Tributes`, `Anime & Pop Culture`, `Modern Meetings & Tech`, `Social & Get-Togethers`, `Announcements & Launches`).
    - Optionally inspect `section: "rituals" | "covers" | "music" | "bilingual"` before customizing.
 2. **Generate an instant zero-auth preview (`create_invite_preview`):**
    - Pass `template_id`, `headline`, `occasion`, `event_date_iso` (`YYYY-MM-DDTHH:MM`), `venue_name`, `venue_address`, optional verified `maps_url`, and optional `invite_pin`.

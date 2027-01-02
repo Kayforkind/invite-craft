@@ -25,7 +25,7 @@ import { SHOWCASE_EXAMPLES } from "./showcaseCatalog";
 import { clonePreset, THEMES } from "./themes";
 import { encodeConfigToHash } from "./urlCodec";
 
-export const AGENT_API_VERSION = "2.3.0";
+export const AGENT_API_VERSION = "2.4.0";
 
 export function inferTemplateForConfig(config: InviteConfig): {
   id: string;
@@ -146,7 +146,8 @@ export function getAgentTemplateSummaries(options?: {
 }): AgentTemplateSummary[] {
   const catFilter = (options?.category ?? "").trim().toLowerCase();
   const qFilter = (options?.query ?? "").trim().toLowerCase();
-  const limit = Math.max(1, Math.min(40, options?.limit ?? 40));
+  const maxTemplates = SHOWCASE_EXAMPLES.length;
+  const limit = Math.max(1, Math.min(maxTemplates, options?.limit ?? maxTemplates));
 
   const mapped = getAllTemplateSummaries();
 
