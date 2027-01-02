@@ -5,6 +5,8 @@ import {
   Bot,
   Camera,
   Check,
+  CheckCircle2,
+  ClipboardList,
   Code2,
   Copy,
   Download,
@@ -49,12 +51,15 @@ import {
 } from "lucide-react";
 import {
   EVENT_ICONS,
+  GUEST_LOCALES,
   inviteConfigSchema,
   sanitizeSlug,
   type BlessingRecord,
   type CardFormatId,
   type CoverStyle,
   type EventItem,
+  type GuestLocale,
+  type GuestPhotoRecord,
   type InviteConfig,
   type InviteFeatures,
   type LayoutTarget,
@@ -66,6 +71,7 @@ import {
   type RsvpRecord,
   type ThemeId,
 } from "../../shared/schema";
+import { GUEST_UI_STRINGS } from "../../shared/i18n";
 import {
   CARD_FORMAT_META,
   COVER_TRANSITION_META,
@@ -99,7 +105,8 @@ import {
 import { NlRegistrationModal } from "../components/NlRegistrationModal";
 import { AmbientChimePlayer } from "../engine/audioEngine";
 import { InviteRenderer, type InviteSectionId } from "../engine/InviteRenderer";
-import { generateStandaloneHtml } from "../engine/htmlExporter";
+import { prepareArchivalStandaloneHtml } from "../engine/htmlExporter";
+import { generateOgCardWebpBlob } from "../engine/ogCardExporter";
 import { generateStoryCardBlob } from "../engine/storyCardExporter";
 import { processImageToWebp } from "../engine/webpProcessor";
 import { apiUrl } from "../lib/apiBase";
@@ -342,11 +349,17 @@ export const StudioApp: React.FC = () => {
   const [loadInviteModalOpen, setLoadInviteModalOpen] = useState(false);
   const [guestLinksModalOpen, setGuestLinksModalOpen] = useState(false);
   const [agentMcpModalOpen, setAgentMcpModalOpen] = useState(false);
-  const [hostDashTab, setHostDashTab] = useState<"rsvps" | "blessings">("rsvps");
+  const [hostDashTab, setHostDashTab] = useState<"rsvps" | "blessings" | "photos">("rsvps");
   const [rsvpSearch, setRsvpSearch] = useState("");
-  const [rsvpFilter, setRsvpFilter] = useState<"all" | "accept" | "decline" | "shuttle">("all");
+  const [rsvpFilter, setRsvpFilter] = useState<"all" | "accept" | "decline" | "shuttle" | "checked_in">("all");
   const [rsvpAnalytics, setRsvpAnalytics] = useState<RsvpAnalytics | null>(null);
   const [hostBlessings, setHostBlessings] = useState<BlessingRecord[]>([]);
+  const [hostPhotos, setHostPhotos] = useState<GuestPhotoRecord[]>([]);
+  const [checkInCodeInput, setCheckInCodeInput] = useState("");
+  const [checkInBusy, setCheckInBusy] = useState(false);
+  const [plannerLinkUrl, setPlannerLinkUrl] = useState("");
+  const [plannerBusy, setPlannerBusy] = useState(false);
+  const [tableDrafts, setTableDrafts] = useState<Record<string, string>>({});
 
   // Creator Registration Gate: browse & edit 100% freely; require free registration on Generate / Publish / Export
   const [creatorRegModalOpen, setCreatorRegModalOpen] = useState(false);
@@ -445,9 +458,11 @@ export const StudioApp: React.FC = () => {
       if (rsvpFilter === "accept" && r.status !== "accept") return false;
       if (rsvpFilter === "decline" && r.status !== "decline") return false;
       if (rsvpFilter === "shuttle" && !r.shuttleNeeded) return false;
+      if (rsvpFilter === "checked_in" && !r.checkedIn) return false;
       if (!q) return true;
       return (
         r.guestName.toLowerCase().includes(q) ||
+        (r.tableLabel || "").toLowerCase().includes(q) ||
         (r.dietary || "").toLowerCase().includes(q) ||
         (r.allergies || "").toLowerCase().includes(q) ||
         r.note.toLowerCase().includes(q) ||
@@ -685,6 +700,21 @@ export const StudioApp: React.FC = () => {
           manageToken: nextHosted.manageToken,
           updatedAt: new Date().toISOString(),
         });
+        // Non-blocking personalized 1200x630 WebP OG card cache in R2 (PIN-redacted when locked)
+        if (nextHosted.manageToken) {
+          void generateOgCardWebpBlob(config)
+            .then((ogBlob) =>
+              fetch(apiUrl(`/invites/${encodeURIComponent(nextHosted.slug)}/og-card`), {
+                method: "POST",
+                headers: {
+                  "Content-Type": "image/webp",
+                  "X-Manage-Token": nextHosted.manageToken,
+                },
+                body: ogBlob,
+              })
+            )
+            .catch(() => undefined);
+        }
         setPublishModalOpen(true);
         showToast(isUpdate ? "Hosted link updated live!" : "Live invitation link published!");
         return;
@@ -736,19 +766,21 @@ export const StudioApp: React.FC = () => {
         showToast(`Safety Filter: ${safetyAudit.reasons[0] ?? "Resolve flagged items before exporting."}`);
         return;
       }
-      const html = generateStandaloneHtml(config);
-      const blob = new Blob([html], { type: "text/html;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      const slug = sanitizeSlug(config.headline) || "invitation";
-      a.href = url;
-      a.download = `${slug}-invite.html`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-      trackNlEvent("share", { section: "invite-studio", target: "export_html" });
-      showToast(`Exported standalone ${slug}-invite.html`);
+      void (async () => {
+        const html = await prepareArchivalStandaloneHtml(config);
+        const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        const slug = sanitizeSlug(config.headline) || "invitation";
+        a.href = url;
+        a.download = `${slug}-invite.html`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        trackNlEvent("share", { section: "invite-studio", target: "export_html" });
+        showToast(`Exported archival offline ${slug}-invite.html`);
+      })();
     });
   };
 
@@ -756,7 +788,7 @@ export const StudioApp: React.FC = () => {
     const slug = sanitizeSlug(config.headline) || "invitation";
     const payload = {
       service: "invite-craft",
-      version: "2.2.0",
+      version: "2.3.0",
       exportedAt: new Date().toISOString(),
       config,
     };
@@ -867,15 +899,19 @@ export const StudioApp: React.FC = () => {
       setRsvps([]);
       setRsvpAnalytics(null);
       setHostBlessings([]);
+      setHostPhotos([]);
       return;
     }
     setRsvpsLoading(true);
     try {
-      const [rsvpRes, blessRes] = await Promise.all([
+      const [rsvpRes, blessRes, photoRes] = await Promise.all([
         fetch(apiUrl(`/invites/${hosted.slug}/rsvps`), {
           headers: { "X-Manage-Token": hosted.manageToken },
         }),
         fetch(apiUrl(`/invites/${hosted.slug}/blessings`), {
+          headers: { "X-Manage-Token": hosted.manageToken },
+        }),
+        fetch(apiUrl(`/invites/${hosted.slug}/photos`), {
           headers: { "X-Manage-Token": hosted.manageToken },
         }),
       ]);
@@ -884,19 +920,224 @@ export const StudioApp: React.FC = () => {
           rsvps: RsvpRecord[];
           analytics?: RsvpAnalytics;
         };
-        setRsvps(data.rsvps ?? []);
+        const list = data.rsvps ?? [];
+        setRsvps(list);
         setRsvpAnalytics(data.analytics ?? null);
+        const drafts: Record<string, string> = {};
+        for (const r of list) drafts[r.id] = r.tableLabel || "";
+        setTableDrafts(drafts);
       }
       if (blessRes.ok) {
         const bData = (await blessRes.json()) as { blessings?: BlessingRecord[] };
         setHostBlessings(bData.blessings ?? []);
       }
+      if (photoRes.ok) {
+        const pData = (await photoRes.json()) as { photos?: GuestPhotoRecord[] };
+        setHostPhotos(pData.photos ?? []);
+      }
     } catch {
       setRsvps([]);
       setRsvpAnalytics(null);
       setHostBlessings([]);
+      setHostPhotos([]);
     } finally {
       setRsvpsLoading(false);
+    }
+  };
+
+  const recomputeLocalCheckInTotals = (list: RsvpRecord[]) => {
+    setRsvpAnalytics((prev) => {
+      if (!prev) return prev;
+      let checkedInGuests = 0;
+      let checkedInParties = 0;
+      const tableCounts: Record<string, number> = {};
+      for (const r of list) {
+        if (r.checkedIn) {
+          checkedInParties += 1;
+          checkedInGuests += r.status === "accept" ? r.guestCount : 1;
+        }
+        if (r.status === "accept" && r.tableLabel.trim()) {
+          tableCounts[r.tableLabel.trim()] = (tableCounts[r.tableLabel.trim()] || 0) + r.guestCount;
+        }
+      }
+      return { ...prev, checkedInGuests, checkedInParties, tableCounts };
+    });
+  };
+
+  const handlePatchRsvp = async (
+    rsvpId: string,
+    patch: { checkedIn?: boolean; tableLabel?: string }
+  ) => {
+    if (!hosted || hosted.mode !== "hosted" || !hosted.manageToken) return;
+    try {
+      const res = await fetch(
+        apiUrl(`/invites/${hosted.slug}/rsvps/${encodeURIComponent(rsvpId)}`),
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Manage-Token": hosted.manageToken,
+          },
+          body: JSON.stringify(patch),
+        }
+      );
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        checkedIn?: boolean;
+        checkedInAt?: string;
+        tableLabel?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        showToast(data.error || "Could not update guest record.");
+        return;
+      }
+      setRsvps((prev) => {
+        const next = prev.map((r) =>
+          r.id === rsvpId
+            ? {
+                ...r,
+                checkedIn: data.checkedIn ?? r.checkedIn,
+                checkedInAt: data.checkedInAt ?? r.checkedInAt,
+                tableLabel: data.tableLabel ?? r.tableLabel,
+              }
+            : r
+        );
+        recomputeLocalCheckInTotals(next);
+        return next;
+      });
+      if (patch.checkedIn !== undefined) {
+        showToast(patch.checkedIn ? "Guest checked in!" : "Check-in status cleared.");
+      } else if (patch.tableLabel !== undefined) {
+        showToast(patch.tableLabel ? `Assigned to ${patch.tableLabel}` : "Cleared table assignment.");
+      }
+    } catch {
+      showToast("Network error updating guest record.");
+    }
+  };
+
+  const handleVerifyCheckInCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!hosted || hosted.mode !== "hosted" || !hosted.manageToken) return;
+    const raw = checkInCodeInput.trim();
+    if (!raw) return;
+    let code = raw;
+    try {
+      if (raw.startsWith("http://") || raw.startsWith("https://")) {
+        const u = new URL(raw);
+        code = (u.searchParams.get("checkin") || raw).trim();
+      }
+    } catch {
+      code = raw;
+    }
+    setCheckInBusy(true);
+    try {
+      const res = await fetch(apiUrl(`/invites/${hosted.slug}/checkin-verify`), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Manage-Token": hosted.manageToken,
+        },
+        body: JSON.stringify({ checkInCode: code }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        id?: string;
+        guestName?: string;
+        guestCount?: number;
+        tableLabel?: string;
+        checkedInAt?: string;
+        alreadyCheckedIn?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !data.ok || !data.id) {
+        showToast(data.error || "Invalid QR Check-In Code.");
+        return;
+      }
+      setCheckInCodeInput("");
+      setRsvps((prev) => {
+        const next = prev.map((r) =>
+          r.id === data.id
+            ? { ...r, checkedIn: true, checkedInAt: data.checkedInAt || new Date().toISOString() }
+            : r
+        );
+        recomputeLocalCheckInTotals(next);
+        return next;
+      });
+      showToast(
+        `${data.alreadyCheckedIn ? "Already checked in" : "Checked in"}: ${data.guestName} (${data.guestCount} guests${data.tableLabel ? ` · ${data.tableLabel}` : ""})`
+      );
+    } catch {
+      showToast("Could not verify QR code.");
+    } finally {
+      setCheckInBusy(false);
+    }
+  };
+
+  const handleGeneratePlannerLink = async () => {
+    if (!hosted || hosted.mode !== "hosted" || !hosted.manageToken) return;
+    setPlannerBusy(true);
+    try {
+      const res = await fetch(apiUrl(`/invites/${hosted.slug}/planner-token`), {
+        method: "POST",
+        headers: { "X-Manage-Token": hosted.manageToken },
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        plannerUrl?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.ok || !data.plannerUrl) {
+        showToast(data.error || "Could not generate planner link.");
+        return;
+      }
+      setPlannerLinkUrl(data.plannerUrl);
+      try {
+        await navigator.clipboard.writeText(data.plannerUrl);
+        showToast("Copied Read-Only Caterer & Planner Link!");
+      } catch {
+        showToast("Generated Read-Only Planner Link!");
+      }
+    } catch {
+      showToast("Could not generate planner link.");
+    } finally {
+      setPlannerBusy(false);
+    }
+  };
+
+  const handleModeratePhoto = async (
+    photoId: string,
+    action: "visible" | "hidden" | "delete"
+  ) => {
+    if (!hosted || hosted.mode !== "hosted" || !hosted.manageToken) return;
+    try {
+      const res = await fetch(
+        apiUrl(`/invites/${hosted.slug}/photos/${encodeURIComponent(photoId)}`),
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Manage-Token": hosted.manageToken,
+          },
+          body: JSON.stringify(action === "delete" ? { delete: true } : { status: action }),
+        }
+      );
+      if (res.ok) {
+        setHostPhotos((prev) =>
+          action === "delete"
+            ? prev.filter((p) => p.id !== photoId)
+            : prev.map((p) => (p.id === photoId ? { ...p, status: action } : p))
+        );
+        showToast(
+          action === "delete"
+            ? "Deleted photo from keepsake wall & R2."
+            : action === "visible"
+            ? "Approved photo for guest keepsake wall!"
+            : "Hid photo from guest wall."
+        );
+      }
+    } catch {
+      showToast("Could not update guest photo.");
     }
   };
 
@@ -946,9 +1187,11 @@ export const StudioApp: React.FC = () => {
 
   const handleExportRsvpCsv = () => {
     const header = [
+      "Table",
       "Guest Name",
       "Status",
       "Guests",
+      "Checked In",
       "Events",
       "Dietary",
       "Allergies",
@@ -959,9 +1202,11 @@ export const StudioApp: React.FC = () => {
     const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
     const rows = rsvps.map((r) =>
       [
+        r.tableLabel || "",
         r.guestName,
         r.status === "accept" ? "Accepts" : "Declines",
         r.guestCount,
+        r.checkedIn ? "Yes" : "No",
         r.attendingEvents.join("; "),
         r.dietary || "",
         r.allergies || "",
@@ -985,7 +1230,7 @@ export const StudioApp: React.FC = () => {
   };
 
   const handlePrintSeatingSummary = () => {
-    const win = window.open("", "_blank", "width=860,height=720");
+    const win = window.open("", "_blank", "width=880,height=740");
     if (!win) {
       showToast("Allow pop-ups to open the printable seating summary.");
       return;
@@ -998,15 +1243,31 @@ export const StudioApp: React.FC = () => {
     const dietRows = Object.entries(rsvpAnalytics?.dietaryCounts ?? {})
       .map(([k, v]) => `<li><strong>${esc(k)}:</strong> ${v} guests</li>`)
       .join("");
-    const guestRows = rsvps
-      .filter((r) => r.status === "accept")
-      .map(
-        (r) =>
-          `<tr><td>${esc(r.guestName)}</td><td>${r.guestCount}</td><td>${esc(r.attendingEvents.join(", "))}</td><td>${esc([r.dietary, r.allergies].filter(Boolean).join(" · ") || "—")}</td><td>${r.shuttleNeeded ? "Yes" : "No"}</td></tr>`
-      )
+
+    const accepted = rsvps.filter((r) => r.status === "accept");
+    const grouped = new Map<string, RsvpRecord[]>();
+    for (const r of accepted) {
+      const key = (r.tableLabel || "").trim() || "Unassigned";
+      const list = grouped.get(key) ?? [];
+      list.push(r);
+      grouped.set(key, list);
+    }
+
+    const tableHtml = Array.from(grouped.entries())
+      .map(([table, list]) => {
+        const seats = list.reduce((sum, item) => sum + item.guestCount, 0);
+        const rowsHtml = list
+          .map(
+            (r) =>
+              `<tr><td>${esc(r.guestName)}</td><td>${r.guestCount}</td><td>${esc(r.attendingEvents.join(", "))}</td><td>${esc([r.dietary, r.allergies].filter(Boolean).join(" · ") || "—")}</td><td>${r.shuttleNeeded ? "Yes" : "No"}</td><td>${r.checkedIn ? "Checked In" : "Pending"}</td></tr>`
+          )
+          .join("");
+        return `<h3>${esc(table)} (${seats} seats)</h3><table><thead><tr><th>Guest / Family</th><th>Seats</th><th>Events</th><th>Dietary &amp; Allergies</th><th>Shuttle</th><th>Arrival</th></tr></thead><tbody>${rowsHtml}</tbody></table>`;
+      })
       .join("");
+
     win.document.write(
-      `<!doctype html><html><head><title>${esc(config.headline)} — Seating & Catering Summary</title><style>body{font-family:system-ui,sans-serif;padding:28px;color:#0f172a}h1{margin:0 0 6px}table{width:100%;border-collapse:collapse;margin-top:16px;font-size:13px}th,td{border:1px solid #cbd5e1;padding:7px 9px;text-align:left}th{background:#f1f5f9}.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:14px 0}</style></head><body><h1>${esc(config.headline)} — Seating &amp; Catering Summary</h1><p>${esc(config.occasion)} · Total Attending: <strong>${rsvpAnalytics?.totalAttendingGuests ?? 0}</strong> · Shuttle Guests: <strong>${rsvpAnalytics?.shuttleGuests ?? 0}</strong></p><div class="grid"><div><h3>Per-Event Headcount</h3><ul>${eventRows || "<li>No event totals yet</li>"}</ul></div><div><h3>Dietary Breakdown</h3><ul>${dietRows || "<li>No dietary notes yet</li>"}</ul></div></div><table><thead><tr><th>Guest / Family</th><th>Seats</th><th>Events</th><th>Dietary &amp; Allergies</th><th>Shuttle</th></tr></thead><tbody>${guestRows}</tbody></table></body></html>`
+      `<!doctype html><html><head><title>${esc(config.headline)} — Seating & Catering Summary</title><style>body{font-family:system-ui,sans-serif;padding:28px;color:#0f172a}h1{margin:0 0 6px}h3{margin:18px 0 8px}table{width:100%;border-collapse:collapse;margin-top:8px;font-size:13px}th,td{border:1px solid #cbd5e1;padding:7px 9px;text-align:left}th{background:#f1f5f9}.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:14px 0}</style></head><body><h1>${esc(config.headline)} — Seating &amp; Catering Summary</h1><p>${esc(config.occasion)} · Total Attending: <strong>${rsvpAnalytics?.totalAttendingGuests ?? 0}</strong> · Checked In: <strong>${rsvpAnalytics?.checkedInGuests ?? 0}</strong> · Shuttle Guests: <strong>${rsvpAnalytics?.shuttleGuests ?? 0}</strong></p><div class="grid"><div><h3>Per-Event Headcount</h3><ul>${eventRows || "<li>No event totals yet</li>"}</ul></div><div><h3>Dietary Breakdown</h3><ul>${dietRows || "<li>No dietary notes yet</li>"}</ul></div></div>${tableHtml || "<p>No accepted guests yet.</p>"}</body></html>`
     );
     win.document.close();
     win.print();
@@ -2032,6 +2293,36 @@ export const StudioApp: React.FC = () => {
                           </div>
                         </>
                       )}
+
+                      {/* 10-Language Full Guest UI Localization */}
+                      <label className="st-label" style={{ marginTop: "8px" }}>
+                        Guest UI Language (10 Languages + Auto RTL)
+                        <select
+                          className="st-select"
+                          value={config.guestLocale ?? "en"}
+                          onChange={(e) => updateConfig("guestLocale", e.target.value as GuestLocale)}
+                        >
+                          {GUEST_LOCALES.map((code) => (
+                            <option key={code} value={code}>
+                              {GUEST_UI_STRINGS[code].nativeLabel} ({code.toUpperCase()})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <div
+                        className="st-toggle-row"
+                        onClick={() => updateConfig("showLocaleSwitcher", !config.showLocaleSwitcher)}
+                      >
+                        <span style={{ fontSize: "0.74rem", fontWeight: 600 }}>
+                          Show 10-Language Switcher Pill for Guests
+                        </span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={config.showLocaleSwitcher}
+                          className={`st-switch ${config.showLocaleSwitcher ? "is-on" : ""}`}
+                        />
+                      </div>
                     </div>
                   </div>
                 </section>
@@ -2584,6 +2875,20 @@ export const StudioApp: React.FC = () => {
                           role="switch"
                           aria-checked={config.blessingsEnabled}
                           className={`st-switch ${config.blessingsEnabled ? "is-on" : ""}`}
+                        />
+                      </div>
+                      <div
+                        className="st-toggle-row"
+                        onClick={() => updateConfig("guestPhotosEnabled", !config.guestPhotosEnabled)}
+                      >
+                        <span style={{ fontSize: "0.75rem", fontWeight: 600 }}>
+                          Enable Moderated Guest Photo Drop (EXIF-Free WebP)
+                        </span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={config.guestPhotosEnabled}
+                          className={`st-switch ${config.guestPhotosEnabled ? "is-on" : ""}`}
                         />
                       </div>
                       <label className="st-label">
@@ -3308,12 +3613,12 @@ export const StudioApp: React.FC = () => {
         onToast={showToast}
       />
 
-      {/* Host Dashboard Modal (RSVPs + Per-Event Headcounts + Dietary Analytics + Blessings Moderation) */}
+      {/* Host Dashboard Modal (RSVPs + Door Check-In + Tables + Planner Link + Blessings + Guest Photos) */}
       {rsvpModalOpen && (
         <div className="st-modal-bg" role="dialog" aria-modal="true" aria-label="Host Dashboard">
-          <div className="st-modal is-wide" style={{ maxWidth: "780px" }}>
+          <div className="st-modal is-wide" style={{ maxWidth: "860px" }}>
             <div className="st-modal-head">
-              <h2>Host Dashboard · RSVPs &amp; Blessings</h2>
+              <h2>Host Dashboard · Check-In, Seating, Blessings &amp; Photos</h2>
               <button type="button" className="st-icon-btn" onClick={() => setRsvpModalOpen(false)}>
                 <X size={16} />
               </button>
@@ -3321,7 +3626,7 @@ export const StudioApp: React.FC = () => {
             {!hosted || hosted.mode !== "hosted" ? (
               <p style={{ fontSize: "0.84rem", color: "var(--nl-muted)" }}>
                 Publish a hosted NavigatorsLab link first (or click <strong>Load Invite</strong> with your Host Key)
-                to track real-time RSVPs, dietary counts, per-event headcounts, and moderate your Blessings Wall.
+                to track real-time RSVPs, door QR check-ins, table assignments, read-only caterer links, blessings, and guest photos.
               </p>
             ) : rsvpsLoading ? (
               <p style={{ fontSize: "0.84rem", color: "var(--nl-muted)" }}>Loading host ledger…</p>
@@ -3334,7 +3639,7 @@ export const StudioApp: React.FC = () => {
                     onClick={() => setHostDashTab("rsvps")}
                   >
                     <Users size={12} style={{ display: "inline", marginRight: "4px" }} />
-                    RSVPs &amp; Analytics ({rsvps.length})
+                    RSVPs &amp; Check-In ({rsvps.length})
                   </button>
                   <button
                     type="button"
@@ -3342,7 +3647,15 @@ export const StudioApp: React.FC = () => {
                     onClick={() => setHostDashTab("blessings")}
                   >
                     <Heart size={12} style={{ display: "inline", marginRight: "4px" }} />
-                    Blessings Moderation ({hostBlessings.length})
+                    Blessings ({hostBlessings.length})
+                  </button>
+                  <button
+                    type="button"
+                    className={`st-subtab ${hostDashTab === "photos" ? "is-active" : ""}`}
+                    onClick={() => setHostDashTab("photos")}
+                  >
+                    <Camera size={12} style={{ display: "inline", marginRight: "4px" }} />
+                    Photos Moderation ({hostPhotos.length})
                   </button>
                 </div>
 
@@ -3358,12 +3671,59 @@ export const StudioApp: React.FC = () => {
                         <span>Accepted Parties</span>
                       </div>
                       <div className="st-stat-card">
+                        <strong>{rsvpAnalytics?.checkedInGuests ?? 0}</strong>
+                        <span>Checked In ({rsvpAnalytics?.checkedInParties ?? 0})</span>
+                      </div>
+                      <div className="st-stat-card">
                         <strong>{rsvpAnalytics?.declinedResponses ?? 0}</strong>
                         <span>Declined</span>
                       </div>
                       <div className="st-stat-card">
                         <strong>{rsvpAnalytics?.shuttleGuests ?? 0}</strong>
                         <span>Shuttle Seats</span>
+                      </div>
+                    </div>
+
+                    {/* Door QR Check-In Verifier + Scoped Read-Only Caterer / Planner Link */}
+                    <div className="st-item-card" style={{ margin: "10px 0", display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
+                      <form
+                        onSubmit={(e) => void handleVerifyCheckInCode(e)}
+                        style={{ display: "flex", gap: "6px", flex: "1 1 280px", alignItems: "center" }}
+                      >
+                        <input
+                          type="text"
+                          className="st-input"
+                          style={{ padding: "6px 10px", fontSize: "0.78rem" }}
+                          value={checkInCodeInput}
+                          onChange={(e) => setCheckInCodeInput(e.target.value)}
+                          placeholder="Paste Guest QR Check-In Code or URL..."
+                          aria-label="Verify Guest QR Check-In Code"
+                        />
+                        <button type="submit" className="st-small-btn" disabled={checkInBusy}>
+                          <CheckCircle2 size={13} /> {checkInBusy ? "Verifying..." : "Verify QR"}
+                        </button>
+                      </form>
+                      <div style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          className="st-small-btn"
+                          disabled={plannerBusy}
+                          onClick={() => void handleGeneratePlannerLink()}
+                        >
+                          <ClipboardList size={13} />
+                          {plannerBusy ? "Generating..." : "Copy Caterer / Planner Read-Only Link"}
+                        </button>
+                        {plannerLinkUrl && (
+                          <a
+                            className="st-small-btn"
+                            style={{ textDecoration: "none" }}
+                            href={plannerLinkUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            Open Board ↗
+                          </a>
+                        )}
                       </div>
                     </div>
 
@@ -3400,17 +3760,17 @@ export const StudioApp: React.FC = () => {
 
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap", margin: "10px 0" }}>
                       {rsvps.length > 0 && (
-                        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center", flex: "1 1 260px" }}>
+                        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center", flex: "1 1 280px" }}>
                           <input
                             type="search"
                             className="st-input"
-                            style={{ maxWidth: "220px", padding: "6px 10px", fontSize: "0.78rem" }}
+                            style={{ maxWidth: "210px", padding: "6px 10px", fontSize: "0.78rem" }}
                             value={rsvpSearch}
                             onChange={(e) => setRsvpSearch(e.target.value)}
-                            placeholder="Filter guest, dietary, note..."
+                            placeholder="Filter guest, table, dietary..."
                             aria-label="Search guest RSVPs"
                           />
-                          {(["all", "accept", "decline", "shuttle"] as const).map((f) => (
+                          {(["all", "accept", "checked_in", "decline", "shuttle"] as const).map((f) => (
                             <button
                               key={f}
                               type="button"
@@ -3418,7 +3778,15 @@ export const StudioApp: React.FC = () => {
                               style={{ padding: "4px 9px", fontSize: "0.72rem" }}
                               onClick={() => setRsvpFilter(f)}
                             >
-                              {f === "all" ? "All" : f === "accept" ? "Accepts" : f === "decline" ? "Declines" : "Shuttle"}
+                              {f === "all"
+                                ? "All"
+                                : f === "accept"
+                                ? "Accepts"
+                                : f === "checked_in"
+                                ? "Checked In"
+                                : f === "decline"
+                                ? "Declines"
+                                : "Shuttle"}
                             </button>
                           ))}
                         </div>
@@ -3451,6 +3819,8 @@ export const StudioApp: React.FC = () => {
                               <th>Guest</th>
                               <th>Status</th>
                               <th>Seats</th>
+                              <th>Table</th>
+                              <th>Door Check-In</th>
                               <th>Dietary / Allergies</th>
                               <th>Note</th>
                             </tr>
@@ -3460,10 +3830,56 @@ export const StudioApp: React.FC = () => {
                               <tr key={r.id}>
                                 <td>
                                   <strong>{r.guestName}</strong>
-                                  {r.shuttleNeeded && <div style={{ fontSize: "0.68rem", color: "var(--nl-accent)" }}>Shuttle needed</div>}
+                                  {r.shuttleNeeded && (
+                                    <div style={{ fontSize: "0.68rem", color: "var(--nl-accent)" }}>
+                                      Shuttle needed
+                                    </div>
+                                  )}
                                 </td>
                                 <td>{r.status === "accept" ? "Accepts" : "Declines"}</td>
                                 <td>{r.status === "accept" ? r.guestCount : "—"}</td>
+                                <td>
+                                  {r.status === "accept" ? (
+                                    <input
+                                      type="text"
+                                      className="st-input"
+                                      style={{ width: "96px", padding: "4px 7px", fontSize: "0.74rem" }}
+                                      placeholder="Table 1"
+                                      maxLength={40}
+                                      value={tableDrafts[r.id] ?? r.tableLabel ?? ""}
+                                      onChange={(e) =>
+                                        setTableDrafts((prev) => ({ ...prev, [r.id]: e.target.value }))
+                                      }
+                                      onBlur={() => {
+                                        const val = (tableDrafts[r.id] ?? "").trim();
+                                        if (val !== (r.tableLabel || "")) {
+                                          void handlePatchRsvp(r.id, { tableLabel: val });
+                                        }
+                                      }}
+                                    />
+                                  ) : (
+                                    "—"
+                                  )}
+                                </td>
+                                <td>
+                                  {r.status === "accept" ? (
+                                    <button
+                                      type="button"
+                                      className="st-small-btn"
+                                      style={
+                                        r.checkedIn
+                                          ? { background: "#ecfdf5", borderColor: "#10b981", color: "#047857" }
+                                          : undefined
+                                      }
+                                      onClick={() => void handlePatchRsvp(r.id, { checkedIn: !r.checkedIn })}
+                                    >
+                                      <CheckCircle2 size={12} />
+                                      {r.checkedIn ? "Checked In" : "Check In"}
+                                    </button>
+                                  ) : (
+                                    "—"
+                                  )}
+                                </td>
                                 <td>{[r.dietary, r.allergies].filter(Boolean).join(" · ") || "—"}</td>
                                 <td>{r.note || "—"}</td>
                               </tr>
@@ -3473,44 +3889,99 @@ export const StudioApp: React.FC = () => {
                       </div>
                     )}
                   </>
-                ) : hostBlessings.length === 0 ? (
+                ) : hostDashTab === "blessings" ? (
+                  hostBlessings.length === 0 ? (
+                    <p style={{ fontSize: "0.82rem", color: "var(--nl-muted)" }}>
+                      No guestbook blessings yet. Guests can leave wishes directly below the RSVP card.
+                    </p>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "8px", maxHeight: "360px", overflowY: "auto" }}>
+                      {hostBlessings.map((b) => (
+                        <div key={b.id} className="st-item-card" style={{ opacity: b.status === "hidden" ? 0.6 : 1 }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "10px" }}>
+                            <div>
+                              <strong style={{ fontSize: "0.82rem" }}>{b.authorName}</strong>{" "}
+                              <span className="st-pin-badge">{b.status}</span>
+                              <p style={{ margin: "4px 0 0", fontSize: "0.82rem", color: "var(--nl-ink)" }}>
+                                “{b.message}”
+                              </p>
+                            </div>
+                            <div style={{ display: "flex", gap: "6px", flexShrink: 0 }}>
+                              <button
+                                type="button"
+                                className="st-small-btn"
+                                onClick={() =>
+                                  void handleModerateBlessing(
+                                    b.id,
+                                    b.status === "hidden" ? "show" : "hide"
+                                  )
+                                }
+                              >
+                                {b.status === "hidden" ? <Eye size={12} /> : <EyeOff size={12} />}
+                                {b.status === "hidden" ? "Show" : "Hide"}
+                              </button>
+                              <button
+                                type="button"
+                                className="st-small-btn"
+                                onClick={() => void handleModerateBlessing(b.id, "delete")}
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )
+                ) : hostPhotos.length === 0 ? (
                   <p style={{ fontSize: "0.82rem", color: "var(--nl-muted)" }}>
-                    No guestbook blessings yet. Guests can leave wishes directly below the RSVP card.
+                    No guest photos uploaded yet. Enable <strong>Guest Photo Drop</strong> on Page 6 so guests can share EXIF-stripped WebP memories for your approval.
                   </p>
                 ) : (
-                  <div style={{ display: "flex", flexDirection: "column", gap: "8px", maxHeight: "360px", overflowY: "auto" }}>
-                    {hostBlessings.map((b) => (
-                      <div key={b.id} className="st-item-card" style={{ opacity: b.status === "hidden" ? 0.6 : 1 }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "10px" }}>
-                          <div>
-                            <strong style={{ fontSize: "0.82rem" }}>{b.authorName}</strong>{" "}
-                            <span className="st-pin-badge">{b.status}</span>
-                            <p style={{ margin: "4px 0 0", fontSize: "0.82rem", color: "var(--nl-ink)" }}>
-                              “{b.message}”
-                            </p>
-                          </div>
-                          <div style={{ display: "flex", gap: "6px", flexShrink: 0 }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: "10px", maxHeight: "390px", overflowY: "auto" }}>
+                    {hostPhotos.map((p) => (
+                      <div key={p.id} className="st-item-card" style={{ padding: "8px", opacity: p.status === "hidden" ? 0.6 : 1 }}>
+                        <img
+                          src={p.mediaUrl}
+                          alt={p.caption || `Photo by ${p.authorName}`}
+                          style={{ width: "100%", aspectRatio: "4/3", objectFit: "cover", borderRadius: "10px", display: "block", marginBottom: "6px" }}
+                        />
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "6px" }}>
+                          <strong style={{ fontSize: "0.78rem" }}>{p.authorName}</strong>
+                          <span className="st-pin-badge">{p.status}</span>
+                        </div>
+                        {p.caption && (
+                          <p style={{ margin: "4px 0 6px", fontSize: "0.74rem", color: "var(--nl-muted)" }}>
+                            {p.caption}
+                          </p>
+                        )}
+                        <div style={{ display: "flex", gap: "6px", marginTop: "6px", flexWrap: "wrap" }}>
+                          {p.status !== "visible" && (
                             <button
                               type="button"
                               className="st-small-btn"
-                              onClick={() =>
-                                void handleModerateBlessing(
-                                  b.id,
-                                  b.status === "hidden" ? "show" : "hide"
-                                )
-                              }
+                              style={{ background: "#ecfdf5", borderColor: "#10b981", color: "#047857" }}
+                              onClick={() => void handleModeratePhoto(p.id, "visible")}
                             >
-                              {b.status === "hidden" ? <Eye size={12} /> : <EyeOff size={12} />}
-                              {b.status === "hidden" ? "Show" : "Hide"}
+                              <Check size={12} /> Approve
                             </button>
+                          )}
+                          {p.status === "visible" && (
                             <button
                               type="button"
                               className="st-small-btn"
-                              onClick={() => void handleModerateBlessing(b.id, "delete")}
+                              onClick={() => void handleModeratePhoto(p.id, "hidden")}
                             >
-                              <Trash2 size={12} />
+                              <EyeOff size={12} /> Hide
                             </button>
-                          </div>
+                          )}
+                          <button
+                            type="button"
+                            className="st-small-btn"
+                            onClick={() => void handleModeratePhoto(p.id, "delete")}
+                          >
+                            <Trash2 size={12} /> Delete
+                          </button>
                         </div>
                       </div>
                     ))}

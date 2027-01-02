@@ -5,8 +5,10 @@ import {
   type BlessingRecord,
   type BlessingSubmission,
   type EventItem,
+  type GuestPhotoRecord,
   type InviteConfig,
   type LockedInviteSummary,
+  type RsvpRecord,
   type RsvpSubmission,
 } from "../shared/schema";
 import { verifyPinOffline } from "../shared/pinCrypto";
@@ -27,6 +29,10 @@ const GalleryPage = lazy(() =>
   import("./pages/GalleryPage").then((m) => ({ default: m.GalleryPage }))
 );
 
+const PlannerBoardPage = lazy(() =>
+  import("./components/PlannerBoardPage").then((m) => ({ default: m.PlannerBoardPage }))
+);
+
 declare global {
   interface Window {
     __INVITE_BOOTSTRAP__?: {
@@ -38,8 +44,9 @@ declare global {
 }
 
 interface RouteState {
-  mode: "studio" | "gallery" | "guest-hosted" | "guest-hash";
+  mode: "studio" | "gallery" | "planner" | "guest-hosted" | "guest-hash";
   slug?: string;
+  plannerToken?: string;
   initialConfig?: InviteConfig;
   initialLocked?: LockedInviteSummary;
 }
@@ -65,6 +72,30 @@ function buildOfflineLockedSummary(config: InviteConfig): LockedInviteSummary {
 function resolveRoute(): RouteState {
   if (typeof window === "undefined") {
     return { mode: "studio" };
+  }
+
+  const params = new URLSearchParams(window.location.search);
+  const plannerToken = (params.get("planner") || "").trim();
+  const querySlug = params.get("slug");
+  const pathMatch = /^\/(?:invite|i)\/([a-z0-9-]{3,48})\/?$/.exec(window.location.pathname);
+  const resolvedSlug =
+    window.__INVITE_LOCKED__?.slug ||
+    window.__INVITE_BOOTSTRAP__?.slug ||
+    (querySlug && /^[a-z0-9-]{3,48}$/.test(querySlug) ? querySlug : undefined) ||
+    (pathMatch?.[1] &&
+    pathMatch[1] !== "studio" &&
+    pathMatch[1] !== "create" &&
+    pathMatch[1] !== "gallery"
+      ? pathMatch[1]
+      : undefined);
+
+  // 0. Check read-only Caterer / Event Planner live board (?planner=<token>)
+  if (plannerToken && resolvedSlug) {
+    return {
+      mode: "planner",
+      slug: resolvedSlug,
+      plannerToken,
+    };
   }
 
   // 1a. Check Worker SSR PIN-locked state (zero sensitive fields shipped before unlock!)
@@ -100,8 +131,6 @@ function resolveRoute(): RouteState {
   }
 
   // 3. Check clean URL path /invite/<slug> or /i/<slug> or ?slug=<slug>
-  const params = new URLSearchParams(window.location.search);
-  const querySlug = params.get("slug");
   if (querySlug && /^[a-z0-9-]{3,48}$/.test(querySlug)) {
     return { mode: "guest-hosted", slug: querySlug };
   }
@@ -110,7 +139,6 @@ function resolveRoute(): RouteState {
     return { mode: "gallery" };
   }
 
-  const pathMatch = /^\/(?:invite|i)\/([a-z0-9-]{3,48})\/?$/.exec(window.location.pathname);
   if (
     pathMatch?.[1] &&
     pathMatch[1] !== "studio" &&
@@ -132,6 +160,7 @@ export const App: React.FC = () => {
   const [offlineUnlocked, setOfflineUnlocked] = useState<boolean>(false);
   const [unlockToken, setUnlockToken] = useState<string>("");
   const [blessings, setBlessings] = useState<BlessingRecord[]>([]);
+  const [guestPhotos, setGuestPhotos] = useState<GuestPhotoRecord[]>([]);
   const [forgotModalOpen, setForgotModalOpen] = useState<boolean>(false);
   const [viewerRegPromptVisible, setViewerRegPromptVisible] = useState<boolean>(false);
   const [viewerRegModalOpen, setViewerRegModalOpen] = useState<boolean>(false);
@@ -262,6 +291,50 @@ export const App: React.FC = () => {
       cancelled = true;
     };
   }, [route.mode, route.slug, guestConfig?.blessingsEnabled, unlockToken]);
+
+  // Load approved Guest Photo Keepsakes once hosted invitation is unlocked/ready
+  useEffect(() => {
+    if (route.mode !== "guest-hosted" || !route.slug || !guestConfig?.guestPhotosEnabled) {
+      return;
+    }
+    let cancelled = false;
+    const headers: Record<string, string> = {};
+    if (unlockToken) headers["X-Unlock-Token"] = unlockToken;
+    fetch(apiUrl(`/invites/${encodeURIComponent(route.slug)}/photos`), { headers })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { photos?: GuestPhotoRecord[] } | null) => {
+        if (!cancelled && data?.photos) {
+          setGuestPhotos(data.photos);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [route.mode, route.slug, guestConfig?.guestPhotosEnabled, unlockToken]);
+
+  if (route.mode === "planner" && route.slug && route.plannerToken) {
+    return (
+      <Suspense
+        fallback={
+          <div
+            style={{
+              minHeight: "100vh",
+              display: "grid",
+              placeItems: "center",
+              background: "#f1f5f9",
+              color: "#0f172a",
+              fontFamily: "Inter, system-ui, sans-serif",
+            }}
+          >
+            Loading Caterer &amp; Event Planner Board…
+          </div>
+        }
+      >
+        <PlannerBoardPage slug={route.slug} plannerToken={route.plannerToken} />
+      </Suspense>
+    );
+  }
 
   if (route.mode === "gallery") {
     return (
@@ -494,7 +567,12 @@ export const App: React.FC = () => {
             headers,
             body: JSON.stringify(payload),
           });
-          const body = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
+          const body = (await res.json().catch(() => ({}))) as {
+            message?: string;
+            error?: string;
+            rsvpEditToken?: string;
+            checkInCode?: string;
+          };
           if (!res.ok) {
             return {
               ok: false,
@@ -503,10 +581,64 @@ export const App: React.FC = () => {
           }
           return {
             ok: true,
+            rsvpEditToken: body.rsvpEditToken,
+            checkInCode: body.checkInCode,
             message:
               body.message ||
               `Thank you, ${payload.guestName}! Your RSVP has been delivered to the hosts.`,
           };
+        }
+      : undefined;
+
+  const handleLookupHostedRsvp =
+    route.mode === "guest-hosted" && route.slug
+      ? async (editToken: string) => {
+          const headers: Record<string, string> = {};
+          if (unlockToken) headers["X-Unlock-Token"] = unlockToken;
+          const res = await fetch(
+            apiUrl(
+              `/invites/${encodeURIComponent(route.slug!)}/rsvp-lookup?token=${encodeURIComponent(editToken)}`
+            ),
+            { headers }
+          );
+          if (!res.ok) return { ok: false };
+          const body = (await res.json().catch(() => ({}))) as {
+            ok?: boolean;
+            rsvp?: RsvpRecord;
+            checkInCode?: string;
+          };
+          return {
+            ok: Boolean(body.ok && body.rsvp),
+            rsvp: body.rsvp,
+            checkInCode: body.checkInCode,
+          };
+        }
+      : undefined;
+
+  const handleSubmitGuestPhoto =
+    route.mode === "guest-hosted" && route.slug
+      ? async (payload: { blob: Blob; authorName: string; caption: string }) => {
+          const headers: Record<string, string> = {
+            "Content-Type": "image/webp",
+            "X-Author-Name": encodeURIComponent(payload.authorName),
+            "X-Photo-Caption": encodeURIComponent(payload.caption),
+          };
+          if (unlockToken) headers["X-Unlock-Token"] = unlockToken;
+          const res = await fetch(apiUrl(`/invites/${encodeURIComponent(route.slug!)}/photos`), {
+            method: "POST",
+            headers,
+            body: payload.blob,
+          });
+          const body = (await res.json().catch(() => ({}))) as {
+            ok?: boolean;
+            photo?: GuestPhotoRecord;
+            message?: string;
+            error?: string;
+          };
+          if (!res.ok || !body.ok) {
+            return { ok: false, error: body.error || "Could not upload photo right now." };
+          }
+          return { ok: true, photo: body.photo, message: body.message };
         }
       : undefined;
 
@@ -560,12 +692,16 @@ export const App: React.FC = () => {
     <>
       <InviteRenderer
         config={guestConfig}
+        slug={route.slug}
         shareUrl={typeof window !== "undefined" ? window.location.href : undefined}
         onUnlockEvent={handleUnlockHostedEvent}
         onSubmitRsvp={handleHostedRsvp}
+        onLookupRsvp={handleLookupHostedRsvp}
         onReportAbuse={handleReportAbuse}
         blessings={blessings}
         onSubmitBlessing={handleSubmitBlessing}
+        guestPhotos={guestPhotos}
+        onSubmitGuestPhoto={handleSubmitGuestPhoto}
         onOpenForgotPin={route.mode === "guest-hosted" ? () => setForgotModalOpen(true) : undefined}
       />
       {route.mode === "guest-hosted" && route.slug && (

@@ -38,10 +38,10 @@ If MCP is unavailable, use the public discovery endpoints directly over HTTPS:
    - Ask the user for their **name** and **email** (`creator_name`, `creator_email`) for free NavigatorsLab creator attribution, plus optional custom `desired_slug`, `recovery_passphrase`, and `auto_archive_days` (`0`, `30`, or `90`).
    - Deliver the returned `shareUrl` (`https://navigatorslab.com/invite/<slug>`) for guests and hand `manageToken` **privately** to the host (never paste `manageToken` in public or guest-facing messages).
 4. **Update, personalize guest links, moderate & track RSVPs:**
-   - Call `update_published_invitation` (with `slug` + host `manage_token`) whenever the host changes venue, time, headline, music, ritual, or sub-events on an already-published link.
+   - Call `update_published_invitation` (with `slug` + host `manage_token`) whenever the host changes venue, time, headline, music, ritual, `guest_locale`, `guest_photos_enabled`, or sub-events on an already-published link.
    - Call `generate_guest_magic_links` with up to 50 family names and seat caps (`1–12`) to emit personalized `?to=Family+Name&seats=N` URLs and ready-to-send WhatsApp links.
-   - Call `get_rsvp_summary` (with `slug` + host `manage_token`) to summarize attendance, Halal/Kosher/vegetarian/vegan/gluten-free meal counts, shuttle seats, and per-call nonce-fenced guestbook blessings.
-   - Call `moderate_guest_blessing` (`show`, `hide`, or `delete`) to manage messages on the Blessings Wall, or `rotate_invitation_pins` (with `manage_token` or `recovery_passphrase`) if the host forgets or wants to rotate PINs.
+   - Call `get_rsvp_summary` (with `slug` + host `manage_token`) to summarize attendance, door check-ins, table counts, Halal/Kosher/vegetarian/vegan/gluten-free meal counts, shuttle seats, and per-call nonce-fenced guestbook blessings & guest photos.
+   - Call `update_guest_rsvp_checkin` (`checked_in`, `table_label`) to check guests in at the door or assign seating tables, `moderate_guest_blessing` (`show`, `hide`, or `delete`) for Blessings Wall messages, `moderate_guest_photo` (`show`, `hide`, or `delete`) for EXIF-free guest keepsake photos, or `rotate_invitation_pins` (with `manage_token` or `recovery_passphrase`) if the host forgets or wants to rotate PINs.
 
 ## 3. Security & Prompt-Injection Guardrails
 

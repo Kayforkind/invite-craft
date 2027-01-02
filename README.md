@@ -17,14 +17,14 @@
   <a href="https://registry.modelcontextprotocol.io/v0/servers?search=io.github.Kayforkind/invite-craft"><img alt="Official MCP Registry" src="https://img.shields.io/badge/Official_MCP_Registry-Active-2563eb?style=flat-square" /></a>
   <a href="https://glama.ai/mcp/connectors/com.navigatorslab/invite-craft-studio"><img alt="InviteCraft Studio MCP connector" src="https://glama.ai/mcp/connectors/com.navigatorslab/invite-craft-studio/badges/score.svg" /></a>
   <a href="https://github.com/Kayforkind/invite-craft/actions/workflows/ci.yml"><img alt="InviteCraft CI" src="https://github.com/Kayforkind/invite-craft/actions/workflows/ci.yml/badge.svg" /></a>
-  <a href="https://github.com/Kayforkind/invite-craft/releases/tag/v2.2.0"><img alt="Release v2.2.0" src="https://img.shields.io/badge/Release-v2.2.0-0ea5e9?style=flat-square" /></a>
+  <a href="https://github.com/Kayforkind/invite-craft/releases/tag/v2.3.0"><img alt="Release v2.3.0" src="https://img.shields.io/badge/Release-v2.3.0-0ea5e9?style=flat-square" /></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-334155?style=flat-square" /></a>
 </p>
 
 <p>
   <a href="https://navigatorslab.com/invite/"><strong>Try Live Studio →</strong></a> ·
   <a href="https://navigatorslab.com/invite/gallery"><strong>Explore 40 Live Examples</strong></a> ·
-  <a href="https://github.com/Kayforkind/invite-craft/releases/download/v2.2.0/invitecraft-showcase.mp4"><strong>Watch 1080p Showcase Video</strong></a> ·
+  <a href="https://github.com/Kayforkind/invite-craft/releases/download/v2.3.0/invitecraft-showcase.mp4"><strong>Watch 1080p Showcase Video</strong></a> ·
   <a href="docs/HOW_TO_USE.md"><strong>Creator Guide</strong></a> ·
   <a href="docs/AI_AGENTS.md"><strong>AI Agents &amp; MCP</strong></a> ·
   <a href="CHANGELOG.md"><strong>Changelog</strong></a>
@@ -85,7 +85,7 @@ Instead of swapping background colors on a single generic layout, every InviteCr
 </table>
 
 <p align="center">
-  <a href="https://github.com/Kayforkind/invite-craft/releases/download/v2.2.0/invitecraft-showcase.mp4"><strong>▶ Watch the 1080p Showcase Walkthrough (28s MP4)</strong></a> ·
+  <a href="https://github.com/Kayforkind/invite-craft/releases/download/v2.3.0/invitecraft-showcase.mp4"><strong>▶ Watch the 1080p Showcase Walkthrough (28s MP4)</strong></a> ·
   <a href="docs/demo/invitecraft-showcase.mp4">Local Repo MP4</a> ·
   <a href="docs/screenshots/studio-bilingual.webp">Bilingual RTL Studio</a> ·
   <a href="docs/screenshots/mobile-live-invite.webp">Mobile 9:16 View</a>
@@ -101,10 +101,10 @@ Instead of swapping background colors on a single generic layout, every InviteCr
 | **12 Tactile Cover Transitions & 8 Frames** | Twin Gothic Cathedral Doors, Velvet Parochet Curtain, Crescent & Fanous Dusk Gate, Andalusian Emerald Arch, Marigold Toran, Cedar Shoji Sliding Doors, 3D Leather Folio, Heirloom Wax Seal, Botanical Gatefold, Ballroom Curtain, Art Deco VIP Pass, and 2030 Holographic Prism. |
 | **17 Hands-On Interactive Rituals** | Ramadan Maghrib Sunset & Fanous, Eid Hilal Sighting, Nikah Covenant Seal, Cathedral Unity Candles, Greek Orthodox 3× Stefana Crowns, 9-Branch Menorah & Dreidel, Chuppah Glass, Torah Scroll Unroll, Passover Seder Plate, Hindu 5 Brass Diyas, Sikh 4 Laavan, Persian Sofreh Sugar Cones, Ceremonial Tea/Sake Pour, Sacred Lotus, Silk Tassel, Fiesta/Owambe Burst, and Spatial Hologram Scan. |
 | **10 Google Lyria Soundtracks + Uploads** | Studio-mastered acoustic loops (Cathedral Organ, Jerusalem Harp, Andalusian Oud & Ney, Raag Yaman Sitar, Kyoto Koto, Villa Harp, Hacienda Guitar, Felt Piano, Midnight Jazz, Sanctuary Strings) + custom MP3/M4A upload (`<= 2 MB`, magic-byte verified) + quiet-ceremony start-muted toggle. |
-| **13 Bilingual & RTL Scripts** | Native `dir="rtl"` and multilingual heirloom headers for Arabic (Ramadan, Eid, Bismillah), Urdu, Hebrew, Persian, Hindi Devanagari, Punjabi Gurmukhi, Chinese *囍*, Korean Hangul, Greek, and Spanish. |
-| **Mobile-First + Share Everywhere** | Auto-responsive across cell phone & desktop (`0px` overflow), direct `?template=<id>` Studio & Gallery deep-links, **1-click `9:16` Vertical PNG Story Card** exporter (with QR code), raster **WebP WhatsApp/iMessage `og:image`** previews, **Personalized Family Magic Links** (`?to=Dr.+%26+Mrs.+Khan&seats=4`), **Google Maps / Apple Maps / Waze**, **RFC 5545 `.ics` Calendar** with 24h & 2h reminders, **Standalone Single-File HTML Export**, and **JSON Project Backup / Import**. |
-| **PIN Privacy, RSVPs & Blessings Wall** | Server-redacted **Main Invitation PIN** + **Individual Per-Event PINs** (PBKDF2-HMAC-SHA256) with **Creator Forgot-PIN Recovery** and instant session revocation, searchable/filterable **Dietary & Shuttle RSVP Analytics** (Halal, Kosher, Vegetarian, Vegan, Gluten-Free), moderated **Blessings Wall**, and **30/90-day Privacy Auto-Archive**. |
-| **First-Class AI-Agent Layer (MCP)** | Built-in **Remote Streamable-HTTP MCP Server** (`https://navigatorslab.com/invite/mcp`, **8 tools**, `2` resources + `1` resource template, `1` prompt), published on the **Official MCP Registry (`io.github.Kayforkind/invite-craft`)**, `/invite/llms.txt`, `/invite/api/catalog`, `/invite/api/openapi.json`, and installable [`skills/invite-craft/SKILL.md`](skills/invite-craft/SKILL.md) for Antigravity, Claude Code, Cursor, Windsurf & ChatGPT Actions. |
+| **10-Language Guest UI & 13 Scripts** | Full guest UI localization (`en`, `ar`, `ur`, `he`, `fa`, `hi`, `es`, `fr`, `zh`, `ja`) with automatic `dir="rtl"` mirroring and a 1-tap guest switcher pill, plus 13 bilingual heirloom calligraphy headers. |
+| **Mobile-First + Share Everywhere** | Auto-responsive across cell phone & desktop (`0px` overflow), direct `?template=<id>` Studio & Gallery deep-links, **1-click `9:16` Vertical PNG Story Card** & **`1080×1920` Guest QR Entry Pass PNG** exporters, dynamic personalized **`1200×630` WebP OG cards** cached in R2 (PIN-redacted when locked), **Personalized Family Magic Links** (`?to=Dr.+%26+Mrs.+Khan&seats=4`), **Google Maps / Apple Maps / Waze**, **RFC 5545 `.ics` Calendar** with 24h & 2h reminders, **Archival Offline HTML Export** (inline base64 WebP hero + vanilla SVG/JS cultural rituals), and **JSON Project Backup / Import**. |
+| **PIN Privacy, Door Check-In, Planner Board & Photo Drop** | Server-redacted **Main & Per-Event PINs** (PBKDF2-HMAC-SHA256) with **Forgot-PIN Recovery**, zero-duplicate **Self-Service RSVP Editing** (`?rsvp=`), **1-Tap Door Check-In & Table Seating Assignments**, a revocable **Read-Only Caterer & Event Planner Board** (`?planner=<token>`, personal notes stripped), moderated **Blessings Wall** & **EXIF-Free Guest Photo Keepsake Drop**, and a daily **Cloudflare Cron (`0 4 * * *`)** pruning rate limits & scrubbing expired PII after 14 days. |
+| **First-Class AI-Agent Layer (MCP)** | Built-in **Remote Streamable-HTTP MCP Server** (`https://navigatorslab.com/invite/mcp`, **10 tools**, `2` resources + `1` resource template, `1` prompt), published on the **Official MCP Registry (`io.github.Kayforkind/invite-craft`)**, `/invite/llms.txt`, `/invite/api/catalog`, `/invite/api/openapi.json`, and installable [`skills/invite-craft/SKILL.md`](skills/invite-craft/SKILL.md) for Antigravity, Claude Code, Cursor, Windsurf & ChatGPT Actions. |
 
 ---
 
@@ -152,7 +152,7 @@ npx skills add Kayforkind/invite-craft
 
 | Agent Endpoint | Purpose |
 |---|---|
-| `https://navigatorslab.com/invite/mcp` | Remote Streamable-HTTP MCP Server (`8` typed tools, `2` resources, `1` template resource, `1` workflow prompt) |
+| `https://navigatorslab.com/invite/mcp` | Remote Streamable-HTTP MCP Server (`10` typed tools, `2` resources, `1` template resource, `1` workflow prompt) |
 | `https://registry.modelcontextprotocol.io/v0/servers?search=io.github.Kayforkind/invite-craft` | Official MCP Registry entry (`io.github.Kayforkind/invite-craft`, published via Sigstore-verified GitHub Actions OIDC) |
 | `https://glama.ai/mcp/connectors/com.navigatorslab/invite-craft-studio` | Verified Glama MCP Connector listing (browse tools, quality score & test in Glama MCP Inspector) |
 | `https://navigatorslab.com/invite/llms.txt` | Concise agent quickstart & safety policy |
@@ -190,16 +190,18 @@ Read the complete agent integration guide in **[docs/AI_AGENTS.md](docs/AI_AGENT
 </details>
 
 <details>
-<summary><b>Click to expand: All 8 Remote MCP Tools &amp; Template Resource</b></summary>
+<summary><b>Click to expand: All 10 Remote MCP Tools &amp; Template Resource</b></summary>
 
 1. `list_cultural_catalog` — Search/filter templates, covers, formats, rituals, motion styles, bilingual headers & music.
 2. `create_invite_preview` — Zero-auth `#d=...` interactive preview link with hashed PINs.
 3. `publish_invitation` — Publish hosted `navigatorslab.com/invite/<slug>` link with creator registration & anti-phishing checks.
-4. `update_published_invitation` — Patch live hosted invitation details (venue, date, headline, music, ritual, events) via `manage_token` while preserving photos & PIN hashes.
+4. `update_published_invitation` — Patch live hosted invitation details (venue, date, headline, music, ritual, guest language, photo drop, events) via `manage_token` while preserving photos & PIN hashes.
 5. `generate_guest_magic_links` — Batch-generate up to 50 personalized `?to=&seats=` family URLs & WhatsApp links.
-6. `get_rsvp_summary` — Attendance, dietary counts, shuttle totals & per-call nonce-fenced RSVPs/blessings.
+6. `get_rsvp_summary` — Attendance, check-ins, table counts, dietary totals, shuttle seats & per-call nonce-fenced RSVPs, blessings & guest photos.
 7. `moderate_guest_blessing` — Show, hide, or permanently delete a guestbook blessing (`manage_token`, `destructiveHint: true`).
 8. `rotate_invitation_pins` — Reset main/event PINs via `manage_token` or `recovery_passphrase` and revoke prior guest sessions.
+9. `update_guest_rsvp_checkin` — Toggle 1-tap door check-in and assign table labels (`Table 3`, `VIP Family`) for a guest RSVP (`manage_token`).
+10. `moderate_guest_photo` — Approve, hide, or permanently delete a guest-uploaded EXIF-stripped WebP keepsake photo from D1 & R2 (`manage_token`, `destructiveHint: true`).
 - **Resource Template:** `invitecraft://templates/{template_id}` — Fetch any template's full cultural profile & direct `?template=<id>` Studio URL.
 
 </details>
@@ -229,13 +231,14 @@ wrangler d1 execute navigators-invites-db --remote --file=migrations/0002_securi
 wrangler d1 execute navigators-invites-db --remote --file=migrations/0003_pin_access_control.sql
 wrangler d1 execute navigators-invites-db --remote --file=migrations/0004_blessings_dietary_expiry.sql
 wrangler d1 execute navigators-invites-db --remote --file=migrations/0005_telemetry_and_registrations.sql
+wrangler d1 execute navigators-invites-db --remote --file=migrations/0006_v23_checkin_planner_photos.sql
 npm run cf:deploy
 ```
 
 ### Verification Suite
 ```bash
 npm run typecheck   # Strict TypeScript check (client + Cloudflare Worker)
-npm test            # Full Vitest suites (PIN crypto, anti-phishing, Worker API, 8-tool MCP protocol & security)
+npm test            # Full Vitest suites (PIN crypto, i18n, anti-phishing, Worker API, 10-tool MCP protocol, cron & security)
 npm run build       # Production Vite bundle
 ```
 
@@ -254,7 +257,7 @@ Full threat model in **[SECURITY.md](SECURITY.md)**:
 
 - **[docs/HOW_TO_USE.md](docs/HOW_TO_USE.md)** — Complete step-by-step creator manual (covers, rituals, PINs, recovery, RSVPs, bilingual headers & exports)
 - **[docs/AI_AGENTS.md](docs/AI_AGENTS.md)** — Remote MCP Server, `llms.txt`, OpenAPI 3.1 & `curl` examples
-- **[CHANGELOG.md](CHANGELOG.md)** — Version release history (`v1.0.0` → `v2.2.0`)
+- **[CHANGELOG.md](CHANGELOG.md)** — Version release history (`v1.0.0` → `v2.3.0`)
 - **[CONTRIBUTING.md](CONTRIBUTING.md)** — How to add new cultural templates, interactive rituals, or translations
 - **[SECURITY.md](SECURITY.md)** — Vulnerability reporting & safety architecture
 

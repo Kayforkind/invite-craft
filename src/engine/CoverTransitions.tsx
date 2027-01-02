@@ -15,6 +15,7 @@ export interface CoverTransitionsProps {
   embedded: boolean;
   guestLabel: string;
   bilingualFont: string;
+  ctaLabel?: string;
   onOpen: () => void;
 }
 
@@ -24,6 +25,7 @@ export const CoverTransitions: React.FC<CoverTransitionsProps> = ({
   embedded,
   guestLabel,
   bilingualFont,
+  ctaLabel,
   onOpen,
 }) => {
   const [slidePct, setSlidePct] = useState(0);
@@ -35,6 +37,10 @@ export const CoverTransitions: React.FC<CoverTransitionsProps> = ({
 
   const heroArt = resolveShowcaseUrl(config.heroPhotoUrl);
   const greetingLine = config.greetingBadge?.trim() || "";
+  const resolveCta = (fallback: string): string => {
+    if (ctaLabel) return ctaLabel;
+    return config.coverCta || fallback;
+  };
 
   const handleTiltMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -152,7 +158,7 @@ export const CoverTransitions: React.FC<CoverTransitionsProps> = ({
               <h1 className="ic-cover-title">{config.headline}</h1>
               <div className="ic-cover-sub">{config.coverSubtitle}</div>
             </div>
-            <span className="ic-tap-cta">{config.coverCta || "OPEN CATHEDRAL DOORS"}</span>
+            <span className="ic-tap-cta">{resolveCta("OPEN CATHEDRAL DOORS")}</span>
           </div>
         </div>
       )}
@@ -179,7 +185,7 @@ export const CoverTransitions: React.FC<CoverTransitionsProps> = ({
               <h1 className="ic-cover-title">{config.headline}</h1>
               <div className="ic-cover-sub">{config.coverSubtitle}</div>
             </div>
-            <span className="ic-tap-cta">{config.coverCta || "PART THE VELVET CURTAIN"}</span>
+            <span className="ic-tap-cta">{resolveCta("PART THE VELVET CURTAIN")}</span>
           </div>
         </div>
       )}
@@ -225,7 +231,7 @@ export const CoverTransitions: React.FC<CoverTransitionsProps> = ({
               >
                 ☾
               </div>
-              <span className="ic-slide-label">{config.coverCta || "SLIDE TO LIGHT LANTERNS"}</span>
+              <span className="ic-slide-label">{resolveCta("SLIDE TO LIGHT LANTERNS")}</span>
             </div>
           </div>
         </div>
@@ -253,7 +259,7 @@ export const CoverTransitions: React.FC<CoverTransitionsProps> = ({
               <h1 className="ic-cover-title">{config.headline}</h1>
               <div className="ic-cover-sub">{config.coverSubtitle}</div>
             </div>
-            <span className="ic-tap-cta">{config.coverCta || "OPEN PALACE JHAROKHA"}</span>
+            <span className="ic-tap-cta">{resolveCta("OPEN PALACE JHAROKHA")}</span>
           </div>
         </div>
       )}
@@ -283,7 +289,7 @@ export const CoverTransitions: React.FC<CoverTransitionsProps> = ({
               className="ic-tap-cta"
               style={{ color: "#7C2D12", borderColor: "rgba(124,45,18,0.45)" }}
             >
-              {config.coverCta || "SLIDE SHOJI DOORS"}
+              {resolveCta("SLIDE SHOJI DOORS")}
             </span>
           </div>
         </div>
@@ -308,7 +314,7 @@ export const CoverTransitions: React.FC<CoverTransitionsProps> = ({
               <h1 className="ic-cover-title">{config.headline}</h1>
               <div className="ic-cover-sub">{config.coverSubtitle}</div>
             </div>
-            <span className="ic-tap-cta">{config.coverCta || "RAISE THE CURTAIN"}</span>
+            <span className="ic-tap-cta">{resolveCta("RAISE THE CURTAIN")}</span>
           </div>
         </div>
       )}
@@ -337,7 +343,7 @@ export const CoverTransitions: React.FC<CoverTransitionsProps> = ({
               <h1 className="ic-cover-title">{config.headline}</h1>
               <div className="ic-cover-sub">{config.coverSubtitle}</div>
             </div>
-            <span className="ic-deco-pass-btn">{config.coverCta || "ACTIVATE INVITE PASS"}</span>
+            <span className="ic-deco-pass-btn">{resolveCta("ACTIVATE INVITE PASS")}</span>
           </div>
         </div>
       )}
@@ -370,7 +376,7 @@ export const CoverTransitions: React.FC<CoverTransitionsProps> = ({
             <h1 className="ic-cover-title">{config.headline}</h1>
             <div className="ic-cover-sub">{config.coverSubtitle}</div>
           </div>
-          <span className="ic-tap-cta">{config.coverCta || "TAP TO OPEN"}</span>
+          <span className="ic-tap-cta">{resolveCta("TAP TO OPEN")}</span>
         </div>
       )}
 
@@ -402,7 +408,7 @@ export const CoverTransitions: React.FC<CoverTransitionsProps> = ({
               className="ic-tap-cta"
               style={{ color: "#4A4038", borderColor: "rgba(90,77,67,0.45)", zIndex: 4 }}
             >
-              {config.coverCta || "TAP SEAL TO OPEN"}
+              {resolveCta("TAP SEAL TO OPEN")}
             </span>
           </div>
         </div>
@@ -440,7 +446,7 @@ export const CoverTransitions: React.FC<CoverTransitionsProps> = ({
             >
               →
             </div>
-            <span className="ic-slide-label">{config.coverCta || "SLIDE TO UNSEAL"}</span>
+            <span className="ic-slide-label">{resolveCta("SLIDE TO UNSEAL")}</span>
           </div>
         </div>
       )}
@@ -470,7 +476,7 @@ export const CoverTransitions: React.FC<CoverTransitionsProps> = ({
             className="ic-tap-cta"
             style={{ color: "#9E5840", borderColor: "rgba(158,88,64,0.45)", zIndex: 2, marginTop: "14px" }}
           >
-            {config.coverCta || "OPEN BOTANICAL GATE"}
+            {resolveCta("OPEN BOTANICAL GATE")}
           </span>
         </div>
       )}
@@ -501,7 +507,7 @@ export const CoverTransitions: React.FC<CoverTransitionsProps> = ({
             {config.coverSubtitle}
           </div>
           <button type="button" className="ic-deco-pass-btn" onClick={onOpen}>
-            {config.coverCta || "REVEAL PASS"}
+            {resolveCta("REVEAL PASS")}
           </button>
         </div>
       )}

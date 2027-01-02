@@ -14,9 +14,10 @@ import {
   type MotionStyleId,
   type RitualTypeId,
 } from "./culturalConfig";
+import { GUEST_LOCALES, type GuestLocale } from "./i18n";
 
-export type { CardFormatId, MotionStyleId, RitualTypeId };
-export { CARD_FORMAT_IDS, MOTION_STYLE_IDS, RITUAL_TYPE_IDS };
+export type { CardFormatId, GuestLocale, MotionStyleId, RitualTypeId };
+export { CARD_FORMAT_IDS, GUEST_LOCALES, MOTION_STYLE_IDS, RITUAL_TYPE_IDS };
 
 export const THEME_IDS = [
   "crimson-folio",
@@ -349,8 +350,11 @@ export const inviteConfigSchema = z.object({
   rsvpCollectDietary: z.boolean().default(true),
   rsvpCollectShuttle: z.boolean().default(false),
 
-  // Moderated Blessings Wall, Post-Event Photo Keepsake & Privacy Auto-Archive
+  // Moderated Blessings Wall, Guest Photo Keepsake Drop, Localization & Privacy Auto-Archive
   blessingsEnabled: z.boolean().default(true),
+  guestPhotosEnabled: z.boolean().default(false),
+  guestLocale: z.enum(GUEST_LOCALES).default("en"),
+  showLocaleSwitcher: z.boolean().default(true),
   postEventAlbumUrl: safePhotoAlbumUrlSchema.default(""),
   postEventAlbumLabel: z.string().max(70).default("Share & View Event Photos"),
   autoArchiveDays: z.union([z.literal(0), z.literal(30), z.literal(90)]).default(0),
@@ -443,11 +447,29 @@ export const rsvpSubmissionSchema = z.object({
   allergies: z.string().trim().max(140).default(""),
   shuttleNeeded: z.boolean().default(false),
   note: z.string().trim().max(280).default(""),
+  rsvpEditToken: z.string().trim().max(120).optional(),
   website: z.string().max(100).optional(), // Honeypot field
   turnstileToken: z.string().max(2048).optional(),
 });
 
 export type RsvpSubmission = z.infer<typeof rsvpSubmissionSchema>;
+
+export const rsvpHostPatchSchema = z.object({
+  checkedIn: z.boolean().optional(),
+  tableLabel: z.string().trim().max(40).optional(),
+});
+
+export type RsvpHostPatch = z.infer<typeof rsvpHostPatchSchema>;
+
+export interface GuestPhotoRecord {
+  id: string;
+  slug: string;
+  authorName: string;
+  caption: string;
+  mediaUrl: string;
+  status: "pending" | "visible" | "hidden";
+  createdAt: string;
+}
 
 export const blessingSubmissionSchema = z.object({
   authorName: z.string().trim().min(1, "Please enter your name").max(60),
@@ -472,6 +494,9 @@ export interface RsvpAnalytics {
   declinedResponses: number;
   totalAttendingGuests: number;
   shuttleGuests: number;
+  checkedInGuests: number;
+  checkedInParties: number;
+  tableCounts: Record<string, number>;
   eventHeadcounts: Record<string, number>;
   dietaryCounts: Record<string, number>;
 }
@@ -494,7 +519,31 @@ export interface RsvpRecord {
   allergies: string;
   shuttleNeeded: boolean;
   note: string;
+  checkedIn: boolean;
+  checkedInAt: string;
+  tableLabel: string;
   createdAt: string;
+  updatedAt?: string;
+}
+
+export interface PlannerViewPayload {
+  slug: string;
+  headline: string;
+  occasion: string;
+  eventDateIso: string;
+  venueName: string;
+  analytics: RsvpAnalytics;
+  guests: Array<{
+    id: string;
+    guestName: string;
+    guestCount: number;
+    dietary: string;
+    allergies: string;
+    shuttleNeeded: boolean;
+    tableLabel: string;
+    attendingEvents: string[];
+    checkedIn: boolean;
+  }>;
 }
 
 export const publishInviteSchema = z.object({

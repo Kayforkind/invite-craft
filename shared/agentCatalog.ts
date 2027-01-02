@@ -13,6 +13,7 @@ import {
 } from "./culturalConfig";
 import { LYRIA_TRACKS } from "./musicCatalog";
 import {
+  GUEST_LOCALES,
   inviteConfigSchema,
   LAYOUT_TARGETS,
   MUSIC_PRESETS,
@@ -24,7 +25,28 @@ import { SHOWCASE_EXAMPLES } from "./showcaseCatalog";
 import { clonePreset, THEMES } from "./themes";
 import { encodeConfigToHash } from "./urlCodec";
 
-export const AGENT_API_VERSION = "2.2.0";
+export const AGENT_API_VERSION = "2.3.0";
+
+export function inferTemplateForConfig(config: InviteConfig): {
+  id: string;
+  title: string;
+  occasion: string;
+} {
+  const summaries = getAllTemplateSummaries();
+  const exact =
+    summaries.find(
+      (t) =>
+        t.ritualType === config.ritualType &&
+        t.themeId === config.themeId &&
+        t.coverStyle === config.coverStyle
+    ) ??
+    summaries.find(
+      (t) => t.ritualType === config.ritualType && t.themeId === config.themeId
+    ) ??
+    summaries.find((t) => t.themeId === config.themeId) ??
+    summaries[0]!;
+  return { id: exact.id, title: exact.title, occasion: exact.occasion };
+}
 
 export interface AgentTemplateSummary {
   id: string;
@@ -238,6 +260,8 @@ export const agentInviteBriefSchema = z.object({
   motion_style: z.enum(MOTION_STYLE_IDS).optional(),
   music_preset: z.enum(MUSIC_PRESETS).optional(),
   bilingual_preset_id: z.string().trim().max(40).optional(),
+  guest_locale: z.enum(GUEST_LOCALES).optional(),
+  guest_photos_enabled: z.boolean().optional(),
   layout_target: z.enum(LAYOUT_TARGETS).optional(),
   invite_pin: z
     .string()
@@ -367,6 +391,8 @@ export function buildInviteDraftFromBrief(
     ritualType: brief.ritual_type ?? baseConfig.ritualType,
     motionStyle: brief.motion_style ?? baseConfig.motionStyle,
     musicPreset: brief.music_preset ?? baseConfig.musicPreset,
+    guestLocale: brief.guest_locale ?? baseConfig.guestLocale,
+    guestPhotosEnabled: brief.guest_photos_enabled ?? baseConfig.guestPhotosEnabled,
     layoutTarget: brief.layout_target ?? baseConfig.layoutTarget,
     autoArchiveDays: brief.auto_archive_days ?? baseConfig.autoArchiveDays,
   };
@@ -500,6 +526,8 @@ export const agentInvitePatchSchema = z.object({
   motion_style: z.enum(MOTION_STYLE_IDS).optional(),
   music_preset: z.enum(MUSIC_PRESETS).optional(),
   bilingual_preset_id: z.string().trim().max(40).optional(),
+  guest_locale: z.enum(GUEST_LOCALES).optional(),
+  guest_photos_enabled: z.boolean().optional(),
   layout_target: z.enum(LAYOUT_TARGETS).optional(),
   auto_archive_days: z.union([z.literal(0), z.literal(30), z.literal(90)]).optional(),
   events: z.array(agentEventDraftSchema).max(6).optional(),
@@ -601,6 +629,14 @@ export function applyBriefPatchToConfig(
   if (patch.music_preset !== undefined) {
     next.musicPreset = patch.music_preset;
     changedFields.push("music_preset");
+  }
+  if (patch.guest_locale !== undefined) {
+    next.guestLocale = patch.guest_locale;
+    changedFields.push("guest_locale");
+  }
+  if (patch.guest_photos_enabled !== undefined) {
+    next.guestPhotosEnabled = patch.guest_photos_enabled;
+    changedFields.push("guest_photos_enabled");
   }
   if (patch.layout_target !== undefined) {
     next.layoutTarget = patch.layout_target;

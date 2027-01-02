@@ -9,9 +9,9 @@ Everything below is ready to copy-paste. All live URLs, category SEO previews (`
 | Asset | Dimensions | Size / Audio | Best Used On |
 |---|---|---|---|
 | `docs/demo/invitecraft-showcase.mp4` | `1920×1080` (`16:9`) | 28.4s · Google Lyria Cathedral Strings (`-16 LUFS`) | Product Hunt hero video, GitHub Release, LinkedIn, Dev.to |
-| `docs/marketing/reels/reel-01-ramadan-eid-nikah.mp4` ([Download from Release v2.1.0](https://github.com/Kayforkind/invite-craft/releases/download/v2.1.0/reel-01-ramadan-eid-nikah.mp4)) | `1080×1920` (`9:16`) | 14.4s (`5.3 MB`) · Andalusian Oud & Ney (`-16 LUFS`) | Pinterest Idea Pins, Instagram Reels, Muslim/Desi wedding communities |
-| `docs/marketing/reels/reel-02-global-faith-rituals.mp4` ([Download from Release v2.1.0](https://github.com/Kayforkind/invite-craft/releases/download/v2.1.0/reel-02-global-faith-rituals.mp4)) | `1080×1920` (`9:16`) | 16.6s (`6.1 MB`) · Raag Yaman Sitar (`-16 LUFS`) | Reddit `r/webdev`, `r/opensource`, Product Hunt gallery, Pinterest |
-| `docs/marketing/reels/reel-03-ai-agents-mcp.mp4` ([Download from Release v2.1.0](https://github.com/Kayforkind/invite-craft/releases/download/v2.1.0/reel-03-ai-agents-mcp.mp4)) | `1080×1920` (`9:16`) | 14.2s (`5.3 MB`) · Manhattan Midnight Jazz (`-16 LUFS`) | MCP directories, LinkedIn dev post, AI builder communities |
+| `docs/marketing/reels/reel-01-ramadan-eid-nikah.mp4` ([Download from Release v2.3.0](https://github.com/Kayforkind/invite-craft/releases/download/v2.3.0/reel-01-ramadan-eid-nikah.mp4)) | `1080×1920` (`9:16`) | 14.4s (`5.3 MB`) · Andalusian Oud & Ney (`-16 LUFS`) | Pinterest Idea Pins, Instagram Reels, Muslim/Desi wedding communities |
+| `docs/marketing/reels/reel-02-global-faith-rituals.mp4` ([Download from Release v2.3.0](https://github.com/Kayforkind/invite-craft/releases/download/v2.3.0/reel-02-global-faith-rituals.mp4)) | `1080×1920` (`9:16`) | 16.6s (`6.1 MB`) · Raag Yaman Sitar (`-16 LUFS`) | Reddit `r/webdev`, `r/opensource`, Product Hunt gallery, Pinterest |
+| `docs/marketing/reels/reel-03-ai-agents-mcp.mp4` ([Download from Release v2.3.0](https://github.com/Kayforkind/invite-craft/releases/download/v2.3.0/reel-03-ai-agents-mcp.mp4)) | `1080×1920` (`9:16`) | 14.2s (`5.3 MB`) · Manhattan Midnight Jazz (`-16 LUFS`) | MCP directories, LinkedIn dev post, AI builder communities |
 | `docs/screenshots/*.webp` | `1024×640` | 12 crisp WebP plates (`22–94 KB`) | Product Hunt gallery, Show HN / Dev.to embeds, Reddit image carousels |
 
 ## Direct Category SEO Landing URLs (Each Has Custom WebP `og:image` & Title)
@@ -103,13 +103,14 @@ Everything below is ready to copy-paste. All live URLs, category SEO previews (`
 - **Body:**
   > Built this as an MIT open-source project after seeing how painful it is to share interactive mobile-friendly invites that don't break on WhatsApp previews or leak private event details.
   >
-  > **Stack:** React 19, TypeScript (strict), Vite, 60fps HTML5 Canvas motion engine, Cloudflare Workers + D1 + R2, Zod shared schemas, and a stateless Streamable-HTTP MCP server (`29ms` cold start, `0` npm vulns, `17/17` Vitest tests).
+  > **Stack:** React 19, TypeScript (strict), Vite, 60fps HTML5 Canvas motion engine, 10-language RTL guest localization, Cloudflare Workers + D1 + R2 + Cron, Zod shared schemas, and a stateless Streamable-HTTP MCP server (`10` tools, `29ms` cold start, `0` npm vulns).
   >
-  > **Fun engineering bits:**
-  > - 17 interactive cultural rituals (Ramadan sunset lantern slider, Hanukkah Menorah + Dreidel, Hindu brass diyas, Orthodox Stefana crowns, Kyoto Shoji + Sake pour, 2030 holographic pass)
-  > - True server-side PBKDF2 PIN redaction for both main invite and individual sub-events + creator Forgot-PIN recovery
-  > - Exports standalone zero-CDN single-file HTML AND `1080×1920` PNG Save-the-Date cards with QR codes right in the browser
-  > - Built-in Remote MCP Server (`/invite/mcp`) + `/invite/llms.txt` + OpenAPI 3.1 so AI agents can preview/publish invites and summarize dietary RSVPs
+  > **Fun engineering bits (`v2.3.0`):**
+  > - 17 interactive cultural rituals (Ramadan sunset lantern slider, Hanukkah Menorah + Dreidel, Hindu brass diyas, Orthodox Stefana crowns, Kyoto Shoji + Sake pour, 2030 holographic pass) + 10-language RTL guest UI switcher
+  > - True server-side PBKDF2 PIN redaction for both main invite and individual sub-events + creator Forgot-PIN recovery + daily Cron PII scrub
+  > - Guest QR Entry Pass PNG + self-service zero-duplicate RSVP editing, 1-tap door check-in, table assignments, moderated EXIF-free Guest Photo Drop, and a revocable Read-Only Caterer & Planner board (`?planner=`)
+  > - Exports archival offline single-file HTML (base64 hero WebP + vanilla SVG/JS rituals), dynamic `1200×630` WebP R2 OG cards, and `1080×1920` PNG Save-the-Date cards with QR codes
+  > - Built-in Remote MCP Server (`/invite/mcp`, 10 tools + `invitecraft://templates/{id}`) + `/invite/llms.txt` + OpenAPI 3.1 with CSPRNG nonce prompt-injection fencing
   >
   > **GitHub (MIT):** https://github.com/Kayforkind/invite-craft
   > **Live 40-Template Gallery:** https://navigatorslab.com/invite/gallery

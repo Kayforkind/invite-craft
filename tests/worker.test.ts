@@ -1,6 +1,6 @@
 import type { D1Database, Fetcher, R2Bucket } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
-import worker, { type Env } from "../worker/index";
+import worker, { runPrivacyMaintenanceCron, type Env } from "../worker/index";
 import { clonePreset } from "../shared/themes";
 
 interface MockInviteRow {
@@ -20,6 +20,9 @@ interface MockInviteRow {
   recovery_passphrase_hash: string;
   recovery_hint: string;
   pin_version: number;
+  planner_token_hash: string;
+  og_card_url: string;
+  og_card_locked: number;
   expires_at: string;
   created_at: string;
   updated_at: string;
@@ -29,6 +32,8 @@ function createMockEnvWithLedgers(): {
   env: Env;
   registrations: Array<{ email: string; name: string; role: string; source: string }>;
   telemetry: Array<{ event_type: string; slug: string; user_email: string }>;
+  r2Store: Map<string, Uint8Array>;
+  rateLimits: Map<string, { hits: number; window_start: number }>;
 } {
   const invites = new Map<string, MockInviteRow>();
   const rsvps: Array<{
@@ -42,6 +47,11 @@ function createMockEnvWithLedgers(): {
     allergies: string;
     shuttle_needed: number;
     note: string;
+    edit_token_hash: string;
+    checked_in: number;
+    checked_in_at: string;
+    table_label: string;
+    updated_at: string;
     created_at: string;
   }> = [];
   const blessings: Array<{
@@ -50,6 +60,16 @@ function createMockEnvWithLedgers(): {
     author_name: string;
     message: string;
     status: "visible" | "hidden";
+    created_at: string;
+  }> = [];
+  const guestPhotos: Array<{
+    id: string;
+    slug: string;
+    author_name: string;
+    caption: string;
+    r2_key: string;
+    media_url: string;
+    status: "pending" | "visible" | "hidden";
     created_at: string;
   }> = [];
   const registrations: Array<{ email: string; name: string; role: string; source: string }> = [];
@@ -84,6 +104,24 @@ function createMockEnvWithLedgers(): {
             const row = invites.get(String(bound[0]));
             return (row ? { ...row } : null) as T | null;
           }
+          if (sql.includes("FROM rsvps WHERE slug = ?1 AND edit_token_hash = ?2")) {
+            const found = rsvps.find(
+              (r) => r.slug === String(bound[0]) && r.edit_token_hash === String(bound[1])
+            );
+            return (found ? { ...found } : null) as T | null;
+          }
+          if (sql.includes("FROM rsvps WHERE id = ?1 AND slug = ?2")) {
+            const found = rsvps.find(
+              (r) => r.id === String(bound[0]) && r.slug === String(bound[1])
+            );
+            return (found ? { ...found } : null) as T | null;
+          }
+          if (sql.includes("FROM guest_photos WHERE id = ?1 AND slug = ?2")) {
+            const found = guestPhotos.find(
+              (p) => p.id === String(bound[0]) && p.slug === String(bound[1])
+            );
+            return (found ? { ...found } : null) as T | null;
+          }
           return null;
         },
         async run() {
@@ -92,6 +130,16 @@ function createMockEnvWithLedgers(): {
           } else if (sql.includes("UPDATE rate_limits")) {
             const curr = rateLimits.get(String(bound[0]));
             if (curr) curr.hits += 1;
+          } else if (sql.includes("DELETE FROM rate_limits WHERE window_start < ?1")) {
+            const cutoff = Number(bound[0]);
+            let removed = 0;
+            for (const [k, v] of rateLimits.entries()) {
+              if (v.window_start < cutoff) {
+                rateLimits.delete(k);
+                removed += 1;
+              }
+            }
+            return { success: true, meta: { changes: removed } };
           } else if (sql.includes("INSERT INTO invites")) {
             invites.set(String(bound[0]), {
               slug: String(bound[0]),
@@ -110,6 +158,9 @@ function createMockEnvWithLedgers(): {
               recovery_passphrase_hash: String(bound[11]),
               recovery_hint: String(bound[12]),
               pin_version: Number(bound[13]),
+              planner_token_hash: "",
+              og_card_url: "",
+              og_card_locked: 0,
               expires_at: String(bound[14]),
               created_at: String(bound[15]),
               updated_at: String(bound[15]),
@@ -120,6 +171,26 @@ function createMockEnvWithLedgers(): {
           } else if (sql.includes("UPDATE invites SET status = 'quarantined'")) {
             const row = invites.get(String(bound[0]));
             if (row) row.status = "quarantined";
+          } else if (sql.includes("UPDATE invites SET planner_token_hash = ?1")) {
+            const row = invites.get(String(bound[2]));
+            if (row) {
+              row.planner_token_hash = String(bound[0]);
+              row.updated_at = String(bound[1]);
+            }
+          } else if (sql.includes("UPDATE invites SET og_card_url = '', og_card_locked = 0, planner_token_hash = ''")) {
+            const row = invites.get(String(bound[0]));
+            if (row) {
+              row.og_card_url = "";
+              row.og_card_locked = 0;
+              row.planner_token_hash = "";
+            }
+          } else if (sql.includes("UPDATE invites SET og_card_url = ?1, og_card_locked = ?2")) {
+            const row = invites.get(String(bound[3]));
+            if (row) {
+              row.og_card_url = String(bound[0]);
+              row.og_card_locked = Number(bound[1]);
+              row.updated_at = String(bound[2]);
+            }
           } else if (sql.includes("SET manage_token_hash = ?1")) {
             const row = invites.get(String(bound[10]));
             if (row) {
@@ -133,6 +204,10 @@ function createMockEnvWithLedgers(): {
               row.recovery_hint = String(bound[7]);
               row.pin_version = Number(bound[8]);
               row.updated_at = String(bound[9]);
+              if (Number(bound[11] ?? 0) === 1) {
+                row.og_card_url = "";
+                row.og_card_locked = 0;
+              }
             }
           } else if (sql.includes("SET title = ?1")) {
             const row = invites.get(String(bound[14]));
@@ -166,8 +241,52 @@ function createMockEnvWithLedgers(): {
               allergies: String(bound[7]),
               shuttle_needed: Number(bound[8]),
               note: String(bound[9]),
-              created_at: String(bound[10]),
+              edit_token_hash: String(bound[10] ?? ""),
+              checked_in: 0,
+              checked_in_at: "",
+              table_label: "",
+              updated_at: String(bound[11] ?? bound[10] ?? ""),
+              created_at: String(bound[11] ?? bound[10] ?? ""),
             });
+          } else if (sql.includes("UPDATE rsvps") && sql.includes("SET guest_name = ?1")) {
+            const target = rsvps.find(
+              (r) => r.id === String(bound[9]) && r.slug === String(bound[10])
+            );
+            if (target) {
+              target.guest_name = String(bound[0]);
+              target.status = String(bound[1]) as "accept" | "decline";
+              target.guest_count = Number(bound[2]);
+              target.attending_events_json = String(bound[3]);
+              target.dietary = String(bound[4]);
+              target.allergies = String(bound[5]);
+              target.shuttle_needed = Number(bound[6]);
+              target.note = String(bound[7]);
+              target.updated_at = String(bound[8]);
+            }
+          } else if (sql.includes("UPDATE rsvps SET checked_in = ?1, checked_in_at = ?2, table_label = ?3")) {
+            const target = rsvps.find(
+              (r) => r.id === String(bound[4]) && r.slug === String(bound[5])
+            );
+            if (target) {
+              target.checked_in = Number(bound[0]);
+              target.checked_in_at = String(bound[1]);
+              target.table_label = String(bound[2]);
+              target.updated_at = String(bound[3]);
+            }
+          } else if (sql.includes("UPDATE rsvps SET checked_in = 1, checked_in_at = ?1")) {
+            const target = rsvps.find(
+              (r) => r.id === String(bound[1]) && r.slug === String(bound[2])
+            );
+            if (target) {
+              target.checked_in = 1;
+              target.checked_in_at = String(bound[0]);
+              target.updated_at = String(bound[0]);
+            }
+          } else if (sql.includes("DELETE FROM rsvps WHERE slug = ?1")) {
+            const slug = String(bound[0]);
+            for (let i = rsvps.length - 1; i >= 0; i -= 1) {
+              if (rsvps[i]?.slug === slug) rsvps.splice(i, 1);
+            }
           } else if (sql.includes("INSERT INTO blessings")) {
             blessings.push({
               id: String(bound[0]),
@@ -182,11 +301,42 @@ function createMockEnvWithLedgers(): {
               (b) => b.id === String(bound[1]) && b.slug === String(bound[2])
             );
             if (target) target.status = String(bound[0]) as "visible" | "hidden";
-          } else if (sql.includes("DELETE FROM blessings")) {
+          } else if (sql.includes("DELETE FROM blessings WHERE id = ?1")) {
             const idx = blessings.findIndex(
               (b) => b.id === String(bound[0]) && b.slug === String(bound[1])
             );
             if (idx >= 0) blessings.splice(idx, 1);
+          } else if (sql.includes("DELETE FROM blessings WHERE slug = ?1")) {
+            const slug = String(bound[0]);
+            for (let i = blessings.length - 1; i >= 0; i -= 1) {
+              if (blessings[i]?.slug === slug) blessings.splice(i, 1);
+            }
+          } else if (sql.includes("INSERT INTO guest_photos")) {
+            guestPhotos.push({
+              id: String(bound[0]),
+              slug: String(bound[1]),
+              author_name: String(bound[2]),
+              caption: String(bound[3]),
+              r2_key: String(bound[4]),
+              media_url: String(bound[5]),
+              status: "pending",
+              created_at: String(bound[6]),
+            });
+          } else if (sql.includes("UPDATE guest_photos SET status")) {
+            const target = guestPhotos.find(
+              (p) => p.id === String(bound[1]) && p.slug === String(bound[2])
+            );
+            if (target) target.status = String(bound[0]) as "pending" | "visible" | "hidden";
+          } else if (sql.includes("DELETE FROM guest_photos WHERE id = ?1")) {
+            const idx = guestPhotos.findIndex(
+              (p) => p.id === String(bound[0]) && p.slug === String(bound[1])
+            );
+            if (idx >= 0) guestPhotos.splice(idx, 1);
+          } else if (sql.includes("DELETE FROM guest_photos WHERE slug = ?1")) {
+            const slug = String(bound[0]);
+            for (let i = guestPhotos.length - 1; i >= 0; i -= 1) {
+              if (guestPhotos[i]?.slug === slug) guestPhotos.splice(i, 1);
+            }
           } else if (sql.includes("INSERT OR IGNORE INTO abuse_reports")) {
             const slug = String(bound[1]);
             const reporterHash = String(bound[4]);
@@ -213,6 +363,13 @@ function createMockEnvWithLedgers(): {
           return { success: true };
         },
         async all<T>() {
+          if (sql.includes("SELECT slug, og_card_url FROM invites WHERE expires_at")) {
+            const cutoff = String(bound[0]);
+            const expired = Array.from(invites.values())
+              .filter((row) => row.expires_at && row.expires_at < cutoff)
+              .map((row) => ({ slug: row.slug, og_card_url: row.og_card_url }));
+            return { results: expired as T[] };
+          }
           if (sql.includes("FROM rsvps")) {
             const slug = String(bound[0]);
             return { results: rsvps.filter((r) => r.slug === slug) as T[] };
@@ -223,6 +380,15 @@ function createMockEnvWithLedgers(): {
             return {
               results: blessings.filter(
                 (b) => b.slug === slug && (!onlyVisible || b.status === "visible")
+              ) as T[],
+            };
+          }
+          if (sql.includes("FROM guest_photos")) {
+            const slug = String(bound[0]);
+            const onlyVisible = sql.includes("status = 'visible'");
+            return {
+              results: guestPhotos.filter(
+                (p) => p.slug === slug && (!onlyVisible || p.status === "visible")
               ) as T[],
             };
           }
@@ -247,6 +413,9 @@ function createMockEnvWithLedgers(): {
         },
       };
     },
+    async delete(key: string) {
+      r2Store.delete(key);
+    },
   } as unknown as R2Bucket;
 
   const assets = {
@@ -264,7 +433,7 @@ function createMockEnvWithLedgers(): {
     MEDIA_R2: r2,
     PUBLIC_BASE_URL: "https://navigatorslab.com/invite",
   };
-  return { env, registrations, telemetry };
+  return { env, registrations, telemetry, r2Store, rateLimits };
 }
 
 function createMockEnv(): Env {
@@ -978,7 +1147,7 @@ describe("Cloudflare Worker API, Server-Side PIN Gates, Per-Event PINs & Forgot-
       remotes: Array<{ type: string; url: string }>;
     };
     expect(srvCard.name).toBe("io.github.Kayforkind/invite-craft");
-    expect(srvCard.version).toBe("2.2.0");
+    expect(srvCard.version).toBe("2.3.0");
     expect(srvCard.description.length).toBeLessThanOrEqual(100);
     expect(srvCard.remotes[0]?.type).toBe("streamable-http");
 
@@ -1059,8 +1228,8 @@ describe("Cloudflare Worker API, Server-Side PIN Gates, Per-Event PINs & Forgot-
     const getMeta = await worker.fetch(new Request("https://navigatorslab.com/invite/mcp"), env);
     expect(getMeta.status).toBe(200);
     const metaJson = (await getMeta.json()) as { version: string; tools: string[] };
-    expect(metaJson.version).toBe("2.2.0");
-    expect(metaJson.tools.length).toBe(8);
+    expect(metaJson.version).toBe("2.3.0");
+    expect(metaJson.tools.length).toBe(10);
 
     const mcpCall = async (payload: Record<string, unknown>, ip = "12.0.0.2") => {
       const res = await worker.fetch(
@@ -1093,7 +1262,7 @@ describe("Cloudflare Worker API, Server-Side PIN Gates, Per-Event PINs & Forgot-
     const listToolsBody = (await listToolsRes.json()) as {
       result: { tools: Array<{ name: string; annotations: { readOnlyHint: boolean; destructiveHint: boolean } }> };
     };
-    expect(listToolsBody.result.tools.length).toBe(8);
+    expect(listToolsBody.result.tools.length).toBe(10);
     for (const t of listToolsBody.result.tools) {
       expect(/^[a-zA-Z0-9_-]{1,64}$/.test(t.name)).toBe(true);
     }
@@ -1488,5 +1657,362 @@ describe("Cloudflare Worker API, Server-Side PIN Gates, Per-Event PINs & Forgot-
     };
     expect(delBlessBody.result.isError).toBeUndefined();
     expect(delBlessBody.result.structuredContent.deleted).toBe(true);
+  });
+
+  it("supports v2.3.0 RSVP edit upserts, QR Door Check-In, Caterer Planner Board, dynamic WebP OG cards, moderated Guest Photo Drop, MCP tools #9/#10, and daily privacy maintenance cron", async () => {
+    const { env, r2Store, rateLimits } = createMockEnvWithLedgers();
+    const cfg = clonePreset("emerald-arch");
+    cfg.accessControl.invitePinEnabled = false;
+    cfg.events = cfg.events.map((e) => ({ ...e, pinEnabled: false, pin: "" }));
+    cfg.guestPhotosEnabled = true;
+
+    const createRes = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/api/invites", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "14.0.0.1" },
+        body: JSON.stringify({ slug: "v23-gala-demo", config: cfg }),
+      }),
+      env
+    );
+    expect(createRes.status).toBe(201);
+    const { manageToken } = (await createRes.json()) as { manageToken: string };
+
+    // 1. RSVP submit returns rsvpEditToken + signed HMAC checkInCode; re-submit with token upserts without duplicate
+    const firstRsvpRes = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/api/invites/v23-gala-demo/rsvp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "14.0.0.2" },
+        body: JSON.stringify({
+          guestName: "Samira & Omar",
+          status: "accept",
+          guestCount: 2,
+          dietary: "Halal",
+          allergies: "Peanuts",
+          shuttleNeeded: true,
+          note: "Secret personal family wish",
+        }),
+      }),
+      env
+    );
+    expect(firstRsvpRes.status).toBe(201);
+    const firstRsvp = (await firstRsvpRes.json()) as {
+      id: string;
+      rsvpEditToken: string;
+      checkInCode: string;
+    };
+    expect(firstRsvp.rsvpEditToken.startsWith("rsvpt_")).toBe(true);
+    expect(firstRsvp.checkInCode.startsWith(`${firstRsvp.id}.`)).toBe(true);
+
+    // Self-service lookup reloads RSVP cleanly
+    const lookupRes = await worker.fetch(
+      new Request(
+        `https://navigatorslab.com/invite/api/invites/v23-gala-demo/rsvp-lookup?token=${encodeURIComponent(firstRsvp.rsvpEditToken)}`,
+        { headers: { "CF-Connecting-IP": "14.0.0.2" } }
+      ),
+      env
+    );
+    expect(lookupRes.status).toBe(200);
+    const lookupBody = (await lookupRes.json()) as { rsvp: { guestCount: number } };
+    expect(lookupBody.rsvp.guestCount).toBe(2);
+
+    // Upsert with edit token updates party size from 2 -> 4 with ZERO duplicate rows
+    const editRsvpRes = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/api/invites/v23-gala-demo/rsvp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "14.0.0.2" },
+        body: JSON.stringify({
+          guestName: "Samira & Omar Family",
+          status: "accept",
+          guestCount: 4,
+          dietary: "Halal",
+          allergies: "Peanuts",
+          shuttleNeeded: true,
+          note: "Bringing kids too!",
+          rsvpEditToken: firstRsvp.rsvpEditToken,
+        }),
+      }),
+      env
+    );
+    expect(editRsvpRes.status).toBe(200);
+    const editRsvp = (await editRsvpRes.json()) as { id: string; updated: boolean };
+    expect(editRsvp.updated).toBe(true);
+    expect(editRsvp.id).toBe(firstRsvp.id);
+
+    // 2. Host Door QR Check-In verify rejects forged code (403) and accepts valid HMAC code (200)
+    expect(
+      (
+        await worker.fetch(
+          new Request("https://navigatorslab.com/invite/api/invites/v23-gala-demo/checkin-verify", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Manage-Token": manageToken },
+            body: JSON.stringify({ checkInCode: "chk1.fake.signature" }),
+          }),
+          env
+        )
+      ).status
+    ).toBe(403);
+
+    const checkInRes = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/api/invites/v23-gala-demo/checkin-verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Manage-Token": manageToken },
+        body: JSON.stringify({ checkInCode: firstRsvp.checkInCode }),
+      }),
+      env
+    );
+    expect(checkInRes.status).toBe(200);
+    expect(((await checkInRes.json()) as { guestCount: number }).guestCount).toBe(4);
+
+    // 3. MCP Tool #9 update_guest_rsvp_checkin assigns table + updates check-in
+    const mcpCheckIn = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "14.0.0.2" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 90,
+          method: "tools/call",
+          params: {
+            name: "update_guest_rsvp_checkin",
+            arguments: {
+              slug: "v23-gala-demo",
+              manage_token: manageToken,
+              rsvp_id: firstRsvp.id,
+              table_label: "Table 3 (VIP)",
+              checked_in: true,
+            },
+          },
+        }),
+      }),
+      env
+    );
+    const mcpCheckInBody = (await mcpCheckIn.json()) as {
+      result: { isError?: boolean; structuredContent: { tableLabel: string; checkedIn: boolean } };
+    };
+    expect(mcpCheckInBody.result.isError).toBeUndefined();
+    expect(mcpCheckInBody.result.structuredContent.tableLabel).toBe("Table 3 (VIP)");
+    expect(mcpCheckInBody.result.structuredContent.checkedIn).toBe(true);
+
+    // 4. Scoped Read-Only Caterer & Planner Board strips private guest notes
+    const plannerTokRes = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/api/invites/v23-gala-demo/planner-token", {
+        method: "POST",
+        headers: { "X-Manage-Token": manageToken },
+      }),
+      env
+    );
+    expect(plannerTokRes.status).toBe(201);
+    const { plannerToken } = (await plannerTokRes.json()) as { plannerToken: string };
+
+    expect(
+      (
+        await worker.fetch(
+          new Request("https://navigatorslab.com/invite/api/invites/v23-gala-demo/planner-view", {
+            headers: { "X-Planner-Token": "wrong-planner-tok", "CF-Connecting-IP": "14.0.0.3" },
+          }),
+          env
+        )
+      ).status
+    ).toBe(403);
+
+    const plannerViewRes = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/api/invites/v23-gala-demo/planner-view", {
+        headers: { "X-Planner-Token": plannerToken, "CF-Connecting-IP": "14.0.0.3" },
+      }),
+      env
+    );
+    expect(plannerViewRes.status).toBe(200);
+    const plannerText = await plannerViewRes.text();
+    expect(plannerText).toContain("Table 3 (VIP)");
+    expect(plannerText).toContain("Peanuts");
+    expect(plannerText).not.toContain("Bringing kids too!"); // Personal note strictly redacted!
+    const plannerJson = JSON.parse(plannerText) as {
+      analytics: { totalAttendingGuests: number; checkedInGuests: number; tableCounts: Record<string, number> };
+      guests: Array<{ guestName: string }>;
+    };
+    expect(plannerJson.guests.length).toBe(1); // Zero duplicates!
+    expect(plannerJson.analytics.totalAttendingGuests).toBe(4);
+    expect(plannerJson.analytics.checkedInGuests).toBe(4);
+    expect(plannerJson.analytics.tableCounts["Table 3 (VIP)"]).toBe(4);
+
+    // 5. Dynamic Personalized 1200x630 WebP OG Card + PIN-enable auto-redaction guard
+    const validWebp = new Uint8Array([
+      0x52, 0x49, 0x46, 0x46, 0x10, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20,
+    ]);
+    expect(
+      (
+        await worker.fetch(
+          new Request("https://navigatorslab.com/invite/api/invites/v23-gala-demo/og-card", {
+            method: "POST",
+            headers: { "X-Manage-Token": manageToken },
+            body: new TextEncoder().encode("not-webp"),
+          }),
+          env
+        )
+      ).status
+    ).toBe(400);
+
+    const ogRes = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/api/invites/v23-gala-demo/og-card", {
+        method: "POST",
+        headers: { "X-Manage-Token": manageToken, "Content-Type": "image/webp" },
+        body: validWebp,
+      }),
+      env
+    );
+    expect(ogRes.status).toBe(201);
+    const ssrWithOg = await (
+      await worker.fetch(new Request("https://navigatorslab.com/invite/v23-gala-demo"), env)
+    ).text();
+    expect(ssrWithOg).toContain("/api/media/og/v23-gala-demo.webp");
+    expect(ssrWithOg).toContain('property="og:image:width" content="1200"');
+
+    // Enabling PIN later via reset-pins MUST clear previous unredacted OG card so private venue never leaks
+    await worker.fetch(
+      new Request("https://navigatorslab.com/invite/api/invites/v23-gala-demo/reset-pins", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Manage-Token": manageToken,
+          "CF-Connecting-IP": "14.0.0.4",
+        },
+        body: JSON.stringify({ invitePinEnabled: true, newInvitePin: "6789" }),
+      }),
+      env
+    );
+    const ssrAfterPin = await (
+      await worker.fetch(new Request("https://navigatorslab.com/invite/v23-gala-demo"), env)
+    ).text();
+    expect(ssrAfterPin).not.toContain("/api/media/og/v23-gala-demo.webp");
+
+    // Unlock to test Guest Photo Keepsake Drop
+    const { unlockToken } = (await (
+      await worker.fetch(
+        new Request("https://navigatorslab.com/invite/api/invites/v23-gala-demo/unlock", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": "14.0.0.5" },
+          body: JSON.stringify({ pin: "6789" }),
+        }),
+        env
+      )
+    ).json()) as { unlockToken: string };
+
+    // 6. Moderated Guest Photo Drop + MCP Tool #10 moderate_guest_photo + Nonce-fenced recentPhotos
+    const photoUploadRes = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/api/invites/v23-gala-demo/photos", {
+        method: "POST",
+        headers: {
+          "Content-Type": "image/webp",
+          "X-Unlock-Token": unlockToken,
+          "X-Author-Name": encodeURIComponent("Cousin Tariq"),
+          "X-Photo-Caption": encodeURIComponent("Beautiful courtyard lanterns!"),
+          "CF-Connecting-IP": "14.0.0.5",
+        },
+        body: validWebp,
+      }),
+      env
+    );
+    expect(photoUploadRes.status).toBe(201);
+    const uploadedPhoto = (await photoUploadRes.json()) as { photo: { id: string; status: string } };
+    expect(uploadedPhoto.photo.status).toBe("pending");
+
+    // Public guest GET excludes pending photos before host approval
+    const guestPhotosBefore = (await (
+      await worker.fetch(
+        new Request("https://navigatorslab.com/invite/api/invites/v23-gala-demo/photos", {
+          headers: { "X-Unlock-Token": unlockToken },
+        }),
+        env
+      )
+    ).json()) as { photos: unknown[] };
+    expect(guestPhotosBefore.photos.length).toBe(0);
+
+    // MCP Tool #10 approves photo -> visible to guests
+    const approvePhotoRes = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "14.0.0.5" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 91,
+          method: "tools/call",
+          params: {
+            name: "moderate_guest_photo",
+            arguments: {
+              slug: "v23-gala-demo",
+              manage_token: manageToken,
+              photo_id: uploadedPhoto.photo.id,
+              action: "show",
+            },
+          },
+        }),
+      }),
+      env
+    );
+    expect(((await approvePhotoRes.json()) as { result: { structuredContent: { status: string } } }).result.structuredContent.status).toBe("visible");
+
+    const guestPhotosAfter = (await (
+      await worker.fetch(
+        new Request("https://navigatorslab.com/invite/api/invites/v23-gala-demo/photos", {
+          headers: { "X-Unlock-Token": unlockToken },
+        }),
+        env
+      )
+    ).json()) as { photos: Array<{ id: string }> };
+    expect(guestPhotosAfter.photos.length).toBe(1);
+
+    // MCP Tool #10 delete removes DB row + R2 blob
+    const deletePhotoRes = await worker.fetch(
+      new Request("https://navigatorslab.com/invite/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "14.0.0.5" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 92,
+          method: "tools/call",
+          params: {
+            name: "moderate_guest_photo",
+            arguments: {
+              slug: "v23-gala-demo",
+              manage_token: manageToken,
+              photo_id: uploadedPhoto.photo.id,
+              action: "delete",
+            },
+          },
+        }),
+      }),
+      env
+    );
+    expect(((await deletePhotoRes.json()) as { result: { structuredContent: { deleted: boolean } } }).result.structuredContent.deleted).toBe(true);
+    expect(r2Store.has(`guest-photos/${uploadedPhoto.photo.id}.webp`)).toBe(false);
+
+    // 7. Daily Privacy Maintenance Cron prunes stale rate_limits > 24h & scrubs expired invites > 14d past expires_at
+    rateLimits.set("stale-rl-bucket", { hits: 5, window_start: 1000 });
+    const oldCfg = clonePreset("cathedral-gold");
+    oldCfg.accessControl.invitePinEnabled = false;
+    oldCfg.events = oldCfg.events.map((e) => ({ ...e, pinEnabled: false, pin: "" }));
+    oldCfg.eventDateIso = "2020-01-01T12:00";
+    oldCfg.autoArchiveDays = 30;
+    await worker.fetch(
+      new Request("https://navigatorslab.com/invite/api/invites", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "14.0.0.6" },
+        body: JSON.stringify({ slug: "expired-to-scrub", config: oldCfg }),
+      }),
+      env
+    );
+
+    const cronStats = await runPrivacyMaintenanceCron(env, Date.now());
+    expect(cronStats.prunedRateLimits).toBe(1);
+    expect(cronStats.purgedInvites).toBe(1);
+    expect(rateLimits.has("stale-rl-bucket")).toBe(false);
+    // Active non-expired invite remains untouched
+    expect(
+      (await worker.fetch(new Request("https://navigatorslab.com/invite/api/invites/v23-gala-demo"), env)).status
+    ).toBe(200);
+    // Expired invite retains 410 privacy tombstone after guest PII & R2 blobs are scrubbed
+    expect(
+      (await worker.fetch(new Request("https://navigatorslab.com/invite/api/invites/expired-to-scrub"), env)).status
+    ).toBe(410);
   });
 });

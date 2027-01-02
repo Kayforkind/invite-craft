@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.Kayforkind/invite-craft",
   "title": "InviteCraft Studio MCP Server",
-  "description": "Create, preview, publish & manage multi-faith interactive digital invitations (40 themes).",
-  "version": "2.2.0",
+  "description": "Create, preview, publish & manage multi-faith interactive invitations & QR RSVPs (40 themes).",
+  "version": "2.3.0",
   "websiteUrl": "https://navigatorslab.com/invite/",
   "repository": {
     "url": "https://github.com/Kayforkind/invite-craft",

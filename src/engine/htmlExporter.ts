@@ -3,6 +3,9 @@ import {
   escapeJsonForHtmlScript,
   type InviteConfig,
 } from "../../shared/schema";
+import { inferTemplateForConfig } from "../../shared/agentCatalog";
+import { resolveShowcaseUrl } from "../../shared/assetUrls";
+import { getGuestStrings, inferDefaultLocaleFromBilingual } from "../../shared/i18n";
 import { hashPinOffline, isValidPin } from "../../shared/pinCrypto";
 import { resolveMusicTrack } from "../../shared/musicCatalog";
 import { THEMES } from "../../shared/themes";
@@ -16,14 +19,217 @@ import {
   formatReadableDateParts,
 } from "../../shared/calendar";
 
+const MAX_ARCHIVAL_HERO_BYTES = 160_000;
+
+export interface StandaloneHtmlOptions {
+  inlinedHeroDataUrl?: string;
+}
+
+function arrayBufferToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+/**
+ * Browser-side helper that converts a same-origin hero image into a compact
+ * inline `data:image/webp;base64,...` URI (<= 160 KB) so exported single-file
+ * HTML invitations render hero art cleanly even completely offline / air-gapped.
+ */
+async function tryInlineHeroWebpDataUrl(heroPhotoUrl: string): Promise<string> {
+  if (!heroPhotoUrl) return "";
+  if (heroPhotoUrl.startsWith("data:image/")) {
+    return heroPhotoUrl.length <= 240_000 ? heroPhotoUrl : "";
+  }
+  if (typeof window === "undefined" || typeof fetch === "undefined") {
+    return "";
+  }
+  const resolved = resolveShowcaseUrl(heroPhotoUrl);
+  // Only inline same-origin assets so CORS never fails and external links are never fetched
+  if (!resolved.startsWith("/")) {
+    return "";
+  }
+  try {
+    const res = await fetch(resolved);
+    if (!res.ok) return "";
+    const contentType = res.headers.get("content-type") || "";
+    const buf = new Uint8Array(await res.arrayBuffer());
+    if (buf.byteLength > 0 && buf.byteLength <= MAX_ARCHIVAL_HERO_BYTES && contentType.includes("webp")) {
+      return `data:image/webp;base64,${arrayBufferToBase64(buf)}`;
+    }
+    // Re-encode via Canvas if larger than 160 KB or not WebP
+    const blob = new Blob([buf], { type: contentType || "image/webp" });
+    const objUrl = URL.createObjectURL(blob);
+    try {
+      const img = await new Promise<HTMLImageElement | null>((resolve) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => resolve(null);
+        el.src = objUrl;
+      });
+      if (!img) return "";
+      const scale = Math.min(1, 840 / Math.max(img.naturalWidth, img.naturalHeight));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return "";
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      let quality = 0.78;
+      let outBlob: Blob | null = null;
+      while (quality >= 0.42) {
+        outBlob = await new Promise<Blob | null>((resolve) =>
+          canvas.toBlob((b) => resolve(b), "image/webp", quality)
+        );
+        if (outBlob && outBlob.size <= MAX_ARCHIVAL_HERO_BYTES) break;
+        quality -= 0.12;
+      }
+      if (!outBlob || outBlob.size > MAX_ARCHIVAL_HERO_BYTES) return "";
+      const outBytes = new Uint8Array(await outBlob.arrayBuffer());
+      return `data:image/webp;base64,${arrayBufferToBase64(outBytes)}`;
+    } finally {
+      URL.revokeObjectURL(objUrl);
+    }
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Async archival HTML builder used by Studio's "Export HTML" button: inlines
+ * same-origin hero WebP artwork as base64 (<= 160 KB) for true zero-network
+ * air-gapped permanence alongside localized UI strings and interactive SVG rituals.
+ */
+export async function prepareArchivalStandaloneHtml(config: InviteConfig): Promise<string> {
+  const inlinedHeroDataUrl = await tryInlineHeroWebpDataUrl(config.heroPhotoUrl);
+  return generateStandaloneHtml(config, { inlinedHeroDataUrl });
+}
+
+function buildArchivalRitualMarkup(config: InviteConfig): {
+  mode: "menorah" | "ramadan" | "diyas" | "tap3" | "holo" | "tassel";
+  html: string;
+} {
+  const rt = config.ritualType || "mediterranean-ribbon";
+  const prompt = escapeHtml(config.ritualPrompt || config.revealSubtitle || "Complete the ritual to unveil the date");
+
+  if (rt === "hanukkah-menorah-light") {
+    const candles = [0, 1, 2, 3, -1, 4, 5, 6, 7]
+      .map((n) =>
+        n === -1
+          ? `<button type="button" class="rit-candle is-shamash is-lit" data-rit-all="1" title="Shamash — Light All"><span class="rit-flame"></span><span class="rit-stem"></span></button>`
+          : `<button type="button" class="rit-candle" data-rit-idx="${n}" title="Night ${n + 1}"><span class="rit-flame"></span><span class="rit-stem"></span></button>`
+      )
+      .join("");
+    return {
+      mode: "menorah",
+      html: `<div class="rit-stage" data-rit-mode="menorah">
+        <div class="rit-row">${candles}</div>
+        <div class="muted" id="ritHint">${prompt}</div>
+        <button type="button" class="btn-o" style="margin-top:8px;padding:7px 14px;font-size:.7rem" id="ritQuickBtn">Kindle All 8 Nights</button>
+      </div>`,
+    };
+  }
+
+  if (rt === "ramadan-iftar-sunset") {
+    return {
+      mode: "ramadan",
+      html: `<div class="rit-stage" data-rit-mode="ramadan">
+        <svg viewBox="0 0 320 112" style="width:100%;max-width:300px;border-radius:14px;display:block;margin:0 auto 10px" id="ramadanSvg" aria-hidden="true">
+          <rect width="320" height="112" fill="#1e1b4b" id="ramadanSky" />
+          <circle cx="160" cy="30" r="18" fill="#FDE047" id="ramadanSun" />
+          <path d="M254 18 A13 13 0 1 0 254 44 A10 10 0 1 1 254 18 Z" fill="#FEF08A" opacity="0.2" id="ramadanMoon" />
+          <polygon points="72,22 80,32 77,46 72,52 67,46 64,32" fill="#FCD34D" opacity="0.4" class="ramadan-lantern" />
+          <polygon points="248,22 256,32 253,46 248,52 243,46 240,32" fill="#FCD34D" opacity="0.4" class="ramadan-lantern" />
+          <path d="M0 112 V88 H62 Q80 68 98 88 H126 Q160 52 194 88 H222 Q240 68 258 88 H320 V112 Z" fill="#06211A" />
+        </svg>
+        <input type="range" min="0" max="100" value="15" id="ramadanRange" style="width:84%;accent-color:var(--primary)" aria-label="Slide sun to Maghrib sunset" />
+        <div class="muted" id="ritHint">${prompt}</div>
+      </div>`,
+    };
+  }
+
+  if (rt === "hindu-diya-agni" || rt === "cathedral-unity-candle") {
+    const count = rt === "hindu-diya-agni" ? 5 : 3;
+    const lamps = Array.from({ length: count }, (_, i) =>
+      `<button type="button" class="rit-diya" data-rit-idx="${i}" aria-label="Light lamp ${i + 1}"><span class="rit-flame"></span><span class="rit-bowl"></span></button>`
+    ).join("");
+    return {
+      mode: "diyas",
+      html: `<div class="rit-stage" data-rit-mode="diyas" data-rit-target="${count}">
+        <div class="rit-row">${lamps}</div>
+        <div class="muted" id="ritHint">${prompt}</div>
+        <button type="button" class="btn-o" style="margin-top:8px;padding:7px 14px;font-size:.7rem" id="ritQuickBtn">Light All (${count})</button>
+      </div>`,
+    };
+  }
+
+  if (rt === "future-hologram-pulse") {
+    return {
+      mode: "holo",
+      html: `<div class="rit-stage" data-rit-mode="holo">
+        <button type="button" class="rit-orb" id="ritHoloBtn">◈ SCAN PASS (0%)</button>
+        <div class="muted" id="ritHint" style="margin-top:8px">${prompt}</div>
+      </div>`,
+    };
+  }
+
+  if (
+    rt === "orthodox-stefana-crowns" ||
+    rt === "buddhist-jain-lotus" ||
+    rt === "persian-sofreh-sugar" ||
+    rt === "east-asian-tea-pour" ||
+    rt === "eid-crescent-sighting" ||
+    rt === "chuppah-mazel-glass" ||
+    rt === "passover-seder-plate" ||
+    rt === "sikh-anand-laavan" ||
+    rt === "fiesta-owambe-spark" ||
+    rt === "nikah-covenant-seal" ||
+    rt === "bar-bat-torah"
+  ) {
+    const labelMap: Record<string, { icon: string; cta: string; target: number }> = {
+      "orthodox-stefana-crowns": { icon: "♛ ♛", cta: "Unite the Stefana Crowns", target: 3 },
+      "buddhist-jain-lotus": { icon: "✿", cta: "Unfold Sacred Lotus Petals", target: 3 },
+      "persian-sofreh-sugar": { icon: "▲ ▲", cta: "Rub Kaleh Ghand Sugar Cones", target: 3 },
+      "east-asian-tea-pour": { icon: "囍 · 和", cta: "Pour Ceremonial Tea Cups", target: 3 },
+      "eid-crescent-sighting": { icon: "☾", cta: "Clear Clouds to Sight Hilal", target: 3 },
+      "chuppah-mazel-glass": { icon: "✦", cta: "Tap Wrapped Glass · Mazel Tov!", target: 1 },
+      "passover-seder-plate": { icon: "✡", cta: "Bless the Seder Plate", target: 3 },
+      "sikh-anand-laavan": { icon: "ੴ", cta: "Complete the 4 Sacred Laavan", target: 4 },
+      "fiesta-owambe-spark": { icon: "✦", cta: "Launch Celebration Shower", target: 3 },
+      "nikah-covenant-seal": { icon: "بِسْمِ اللَّهِ", cta: "Unseal the Covenant", target: 1 },
+      "bar-bat-torah": { icon: "מַזָּל טוֹב", cta: "Unroll the Torah Scroll", target: 2 },
+    };
+    const meta = labelMap[rt] ?? { icon: "✦", cta: "Unveil Date", target: 3 };
+    return {
+      mode: "tap3",
+      html: `<div class="rit-stage" data-rit-mode="tap3" data-rit-target="${meta.target}">
+        <button type="button" class="rit-medallion" id="ritTapBtn"><span>${meta.icon}</span><small id="ritTapCount">0/${meta.target}</small></button>
+        <div class="muted" id="ritHint" style="margin-top:8px">${escapeHtml(meta.cta)} — ${prompt}</div>
+      </div>`,
+    };
+  }
+
+  return {
+    mode: "tassel",
+    html: `<button type="button" class="tassel-btn" id="tasselBtn" aria-label="Pull or tap tassel to reveal date"><span class="tassel-cord"></span><span class="tassel-knot"></span><span class="tassel-skirt"></span></button><div class="muted" id="tasselHint">${escapeHtml(config.revealSubtitle)}</div>`,
+  };
+}
+
 /**
  * Generates a 100% self-contained single-file HTML invitation that runs offline
  * or on any static host (GitHub Pages, Netlify, Cloudflare Pages, local file://)
  * with tactile cover reveal, Invitation PIN gate, Per-Event PIN locks (never storing
- * plaintext PINs), pull-to-reveal silk tassel, swipeable festivities, countdown,
+ * plaintext PINs), localized 10-language UI, inline base64 WebP hero option,
+ * interactive SVG/JS cultural rituals, swipeable festivities, countdown,
  * .ics with VALARM reminders, Google Maps, and auto-responsive Mobile + Desktop layouts.
  */
-export function generateStandaloneHtml(config: InviteConfig): string {
+export function generateStandaloneHtml(
+  config: InviteConfig,
+  options: StandaloneHtmlOptions = {}
+): string {
   const theme = THEMES[config.themeId];
   const p = theme.palette;
   const primary = config.customPalette.primary ?? p.primary;
@@ -32,15 +238,27 @@ export function generateStandaloneHtml(config: InviteConfig): string {
   const surface = config.customPalette.surface ?? p.surface;
   const ink = config.customPalette.ink ?? p.ink;
 
+  const effectiveLocale =
+    config.guestLocale && config.guestLocale !== "en"
+      ? config.guestLocale
+      : config.bilingual?.enabled
+      ? inferDefaultLocaleFromBilingual(config.bilingual.presetId)
+      : "en";
+  const ui = getGuestStrings(effectiveLocale);
+
   const dateParts = formatReadableDateParts(config.eventDateIso);
   const mapsUrl = buildMapsDirectionsUrl(config);
   const appleMapsUrl = buildAppleMapsUrl(config.venueName, config.venueAddress);
   const mapsEmbedUrl = buildGoogleMapsEmbedUrl(config.venueName, config.venueAddress);
   const googleCalUrl = buildGoogleCalendarUrl(config);
   const icsRaw = buildIcsContent(config);
+  const matchedTemplate = inferTemplateForConfig(config);
+  const templateFooterUrl = `https://navigatorslab.com/invite/?template=${encodeURIComponent(matchedTemplate.id)}`;
 
   const absAsset = (u: string): string =>
     u.startsWith("/showcase/") ? `https://navigatorslab.com/invite${u}` : u;
+
+  const heroResolved = options.inlinedHeroDataUrl || absAsset(config.heroPhotoUrl);
 
   // Compute salted offline SHA-256 verification hashes — NEVER embed plaintext PINs!
   const invitePinHash =
@@ -68,10 +286,13 @@ export function generateStandaloneHtml(config: InviteConfig): string {
     ? `https://navigatorslab.com/invite${lyriaTrack.src}`
     : "";
 
+  const ritual = buildArchivalRitualMarkup(config);
+
   const safeData = escapeJsonForHtmlScript({
     eventDateIso: config.eventDateIso,
     icsRaw,
     venueCopy: [config.venueName, config.venueAddress].filter(Boolean).join(", "),
+    addressCopiedLabel: ui.addressCopied,
     headline: config.headline,
     musicPreset: config.features.ambientMusic ? config.musicPreset : "none",
     musicUrl: lyriaAudioUrl,
@@ -83,6 +304,9 @@ export function generateStandaloneHtml(config: InviteConfig): string {
     eventsCount: config.events.length,
     invitePinHash,
     eventPinMap,
+    ritualMode: ritual.mode,
+    acceptLabel: ui.joyfullyAccepts,
+    declineLabel: ui.regretfullyDeclines,
   });
 
   const eventsHtml = config.events
@@ -148,8 +372,13 @@ export function generateStandaloneHtml(config: InviteConfig): string {
       ? "layout-desktop"
       : "layout-auto";
 
+  const coverCtaText =
+    ui.code !== "en" && (!config.coverCta || config.coverCta.toUpperCase() === "TAP TO OPEN")
+      ? ui.tapToOpen
+      : config.coverCta || ui.tapToOpen;
+
   return `<!doctype html>
-<html lang="en">
+<html lang="${escapeHtml(ui.code)}" dir="${escapeHtml(ui.dir)}">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -182,6 +411,7 @@ main.shell{width:100%;max-width:470px;margin:0 auto;padding:20px 16px 80px;displ
 @media (min-width:900px){body.layout-auto main.shell,body.layout-desktop main.shell{max-width:1100px;display:grid;grid-template-columns:minmax(340px,420px) minmax(0,1fr);gap:34px;padding:36px 28px 84px;align-items:start}body.layout-auto .hero-col,body.layout-desktop .hero-col{position:sticky;top:28px}}
 .sections-col{display:flex;flex-direction:column;gap:24px}
 .arch-hero{border-radius:210px 210px 24px 24px;padding:44px 24px 32px;background:var(--card);border:1.5px solid var(--border);text-align:center;box-shadow:0 16px 40px rgba(0,0,0,.07);position:relative;overflow:hidden}
+.arch-hero-art{width:100%;height:180px;object-fit:cover;border-radius:160px 160px 14px 14px;margin-bottom:16px;border:1px solid var(--border);display:block}
 .arch-hero h2{font-family:var(--display);font-size:2.35rem;color:var(--primary);margin:8px 0;line-height:1.1}
 .arch-hero .amp{font-family:var(--display);font-style:italic;font-size:1.5rem;color:var(--accent);display:block}
 .muted{font-size:.82rem;color:var(--muted);line-height:1.5}
@@ -192,6 +422,16 @@ main.shell{width:100%;max-width:470px;margin:0 auto;padding:20px 16px 80px;displ
 .scroll-day{font-family:var(--display);font-size:3rem;font-weight:700;color:var(--primary);line-height:1}
 .tassel-btn{border:none;background:transparent;cursor:grab;display:inline-flex;flex-direction:column;align-items:center;padding:0 18px 6px;touch-action:none}
 .tassel-cord{width:3px;height:26px;background:var(--primary)}.tassel-knot{width:15px;height:15px;border-radius:999px;background:#cfa049}.tassel-skirt{width:24px;height:40px;background:var(--primary);clip-path:polygon(22% 0,78% 0,100% 100%,0 100%)}
+.rit-stage{margin:14px 0 6px;padding:14px;border-radius:16px;background:var(--surface);border:1px dashed var(--border)}
+.rit-row{display:flex;justify-content:center;align-items:flex-end;gap:10px;margin:8px 0 10px;flex-wrap:wrap}
+.rit-candle,.rit-diya{border:none;background:transparent;cursor:pointer;display:flex;flex-direction:column;align-items:center;padding:4px}
+.rit-flame{width:10px;height:16px;border-radius:50% 50% 50% 50%/60% 60% 40% 40%;background:#94a3b8;opacity:.28;margin-bottom:3px;transition:all .25s ease}
+.rit-candle.is-lit .rit-flame,.rit-diya.is-lit .rit-flame{background:radial-gradient(circle at 50% 70%,#fef08a,#f97316);opacity:1;box-shadow:0 0 12px #f59e0b}
+.rit-stem{width:10px;height:36px;border-radius:4px;background:var(--primary)}
+.rit-candle.is-shamash .rit-stem{height:48px;background:var(--accent)}
+.rit-bowl{width:34px;height:16px;border-radius:0 0 18px 18px;background:linear-gradient(180deg,#d97706,#92400e)}
+.rit-medallion,.rit-orb{width:96px;height:96px;border-radius:999px;border:2px solid var(--accent);background:var(--primary);color:#fff;cursor:pointer;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;font-weight:700;gap:4px;box-shadow:0 10px 24px rgba(0,0,0,.18)}
+.rit-orb{width:116px;height:116px;background:#0f172a;border-color:#38bdf8;color:#e0f2fe;font-size:.7rem;letter-spacing:.08em}
 .cd-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:16px 0}
 .cd-cell{padding:10px 6px;border-radius:12px;background:var(--surface);border:1px solid var(--border)}
 .cd-cell b{display:block;font-family:var(--display);font-size:1.5rem;color:var(--primary)}.cd-cell span{font-size:.62rem;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
@@ -244,7 +484,7 @@ ${
       <h1>${escapeHtml(config.headline)}</h1>
       <div class="kicker">${escapeHtml(config.coverSubtitle)}</div>
     </div>
-    <span class="cta-pill">${escapeHtml(config.coverCta || "TAP TO OPEN")}</span>
+    <span class="cta-pill">${escapeHtml(coverCtaText)}</span>
   </div>
 </div>`
     : ""
@@ -253,6 +493,11 @@ ${
 <main class="shell">
   <div class="hero-col">
     <section class="arch-hero">
+      ${
+        heroResolved
+          ? `<img class="arch-hero-art" src="${escapeHtml(heroResolved)}" alt="${escapeHtml(config.headline)}" />`
+          : ""
+      }
       ${
         config.bilingual?.enabled && config.bilingual.secondaryHeader
           ? `<div dir="${escapeHtml(config.bilingual.dir)}" style="font-size:1.25rem;font-weight:700;color:var(--primary);margin-bottom:8px">${escapeHtml(config.bilingual.secondaryHeader)}</div>`
@@ -271,7 +516,7 @@ ${
 
   <div class="sections-col">
     <section class="card">
-      <div class="kicker">SAVE THE DATE</div>
+      <div class="kicker">${escapeHtml(ui.saveTheDate)}</div>
       <h3>${escapeHtml(config.revealTitle)}</h3>
       <div class="rod"></div>
       <div class="scroll-body" id="scrollBody" style="max-height:${config.features.tasselPull ? "34px;padding:8px 14px" : "240px;padding:20px 14px"}">
@@ -280,19 +525,15 @@ ${
         <div style="font-family:var(--display);font-size:1.45rem">${escapeHtml(dateParts.month)} ${escapeHtml(dateParts.year)}</div>
         <div class="muted" style="margin-top:6px">${escapeHtml(config.ceremonyNote || `${dateParts.time} · ${config.venueName}`)}</div>
       </div>
-      ${
-        config.features.tasselPull
-          ? `<button type="button" class="tassel-btn" id="tasselBtn" aria-label="Pull or tap tassel to reveal date"><span class="tassel-cord"></span><span class="tassel-knot"></span><span class="tassel-skirt"></span></button><div class="muted" id="tasselHint">${escapeHtml(config.revealSubtitle)}</div>`
-          : ""
-      }
+      ${config.features.tasselPull ? ritual.html : ""}
       ${
         config.features.countdown
-          ? `<div class="cd-grid"><div class="cd-cell"><b id="cdD">0</b><span>Days</span></div><div class="cd-cell"><b id="cdH">00</b><span>Hrs</span></div><div class="cd-cell"><b id="cdM">00</b><span>Min</span></div><div class="cd-cell"><b id="cdS">00</b><span>Sec</span></div></div>`
+          ? `<div class="cd-grid"><div class="cd-cell"><b id="cdD">0</b><span>${escapeHtml(ui.days)}</span></div><div class="cd-cell"><b id="cdH">00</b><span>${escapeHtml(ui.hrs)}</span></div><div class="cd-cell"><b id="cdM">00</b><span>${escapeHtml(ui.min)}</span></div><div class="cd-cell"><b id="cdS">00</b><span>${escapeHtml(ui.sec)}</span></div></div>`
           : ""
       }
       ${
         config.features.addToCalendar
-          ? `<div class="btn-row"><button type="button" class="btn-p" id="icsBtn">Add to Calendar (.ics)</button><a class="btn-o" href="${escapeHtml(googleCalUrl)}" target="_blank" rel="noopener noreferrer">Google Calendar</a></div>`
+          ? `<div class="btn-row"><button type="button" class="btn-p" id="icsBtn">${escapeHtml(ui.addToCalendar)}</button><a class="btn-o" href="${escapeHtml(googleCalUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(ui.googleCalendar)}</a></div>`
           : ""
       }
     </section>
@@ -300,7 +541,7 @@ ${
     ${
       config.features.eventsDeck && config.events.length > 0
         ? `<section class="card">
-      <div class="kicker">SWIPE THROUGH THE CELEBRATIONS</div>
+      <div class="kicker">${escapeHtml(ui.celebrationsKicker)}</div>
       <h3>${escapeHtml(config.eventsHeading)}</h3>
       <div class="deck-wrap" id="deckWrap">${eventsHtml}</div>
       ${config.events.length > 1 ? `<div class="btn-row"><button type="button" class="btn-o" id="prevEv">← Prev</button><button type="button" class="btn-o" id="nextEv">Next →</button></div>` : ""}
@@ -310,7 +551,7 @@ ${
 
     ${
       config.features.photoStory && config.storyPhotos.length > 0
-        ? `<section class="card"><div class="kicker">MOMENTS</div><h3>${escapeHtml(config.storyHeading)}</h3><div class="story-grid">${photosHtml}</div></section>`
+        ? `<section class="card"><div class="kicker">${escapeHtml(ui.momentsKicker)}</div><h3>${escapeHtml(config.storyHeading)}</h3><div class="story-grid">${photosHtml}</div></section>`
         : ""
     }
 
@@ -323,8 +564,8 @@ ${
     ${
       config.features.venueMap
         ? `<section class="card">
-      <div class="kicker">LOCATION &amp; DIRECTIONS</div>
-      <h3>How to Reach</h3>
+      <div class="kicker">${escapeHtml(ui.locationKicker)}</div>
+      <h3>${escapeHtml(ui.howToReach)}</h3>
       ${
         config.mapDisplayMode === "embed"
           ? `<div style="width:100%;height:200px;border-radius:14px;overflow:hidden;border:1px solid var(--border);margin-bottom:12px"><iframe title="Google Maps" src="${escapeHtml(mapsEmbedUrl)}" style="width:100%;height:100%;border:0" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe></div>`
@@ -334,9 +575,9 @@ ${
       <p class="muted">${escapeHtml(config.venueAddress)}</p>
       ${config.venueArrivalNote ? `<p class="muted" style="font-size:.76rem">${escapeHtml(config.venueArrivalNote)}</p>` : ""}
       <div class="btn-row">
-        <a class="btn-p" href="${escapeHtml(mapsUrl)}" target="_blank" rel="nofollow noopener noreferrer">Google Maps</a>
-        <a class="btn-o" href="${escapeHtml(appleMapsUrl)}" target="_blank" rel="nofollow noopener noreferrer">Apple Maps</a>
-        <button type="button" class="btn-o" id="copyAddrBtn">Copy Address</button>
+        <a class="btn-p" href="${escapeHtml(mapsUrl)}" target="_blank" rel="nofollow noopener noreferrer">${escapeHtml(ui.googleMaps)}</a>
+        <a class="btn-o" href="${escapeHtml(appleMapsUrl)}" target="_blank" rel="nofollow noopener noreferrer">${escapeHtml(ui.appleMaps)}</a>
+        <button type="button" class="btn-o" id="copyAddrBtn">${escapeHtml(ui.copyAddress)}</button>
       </div>
     </section>`
         : ""
@@ -345,14 +586,14 @@ ${
     ${
       config.features.rsvpForm
         ? `<section class="card">
-      <div class="kicker">RSVP</div>
+      <div class="kicker">${escapeHtml(ui.rsvpKicker)}</div>
       <h3>${escapeHtml(config.rsvpHeading)}</h3>
       <p class="muted">${escapeHtml(config.rsvpPrompt)}</p>
       <form id="rsvpForm">
-        <input class="input" id="rsvpName" placeholder="Your full name" required maxlength="80" />
-        <select class="input" id="rsvpStatus"><option value="accept">Joyfully Accepts</option><option value="decline">Regretfully Declines</option></select>
-        <input class="input" id="rsvpNote" placeholder="Guests count & note (optional)" maxlength="240" />
-        <button type="submit" class="btn-p">Send RSVP</button>
+        <input class="input" id="rsvpName" placeholder="${escapeHtml(ui.yourFullName)}" required maxlength="80" />
+        <select class="input" id="rsvpStatus"><option value="accept">${escapeHtml(ui.joyfullyAccepts)}</option><option value="decline">${escapeHtml(ui.regretfullyDeclines)}</option></select>
+        <input class="input" id="rsvpNote" placeholder="${escapeHtml(ui.notePlaceholder)}" maxlength="240" />
+        <button type="submit" class="btn-p">${escapeHtml(ui.sendRsvp)}</button>
       </form>
       <div id="rsvpDone" class="muted" style="margin-top:10px;font-weight:600"></div>
     </section>`
@@ -361,7 +602,7 @@ ${
 
     ${
       config.features.showBrandingFooter
-        ? `<footer>Crafted with <a href="https://navigatorslab.com/invite/" target="_blank" rel="noopener noreferrer">InviteCraft · NavigatorsLab</a> — Open-Source Invitation Studio</footer>`
+        ? `<footer><a href="${escapeHtml(templateFooterUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(ui.createLikeThis)}</a> · InviteCraft by NavigatorsLab</footer>`
         : ""
     }
   </div>
@@ -436,21 +677,75 @@ ${lyriaAudioUrl ? `<button type="button" class="fab" id="audioBtn" aria-label="T
     openBtn.addEventListener('click', open);
     openBtn.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
   }
-  const tassel = document.getElementById('tasselBtn');
   const scrollBody = document.getElementById('scrollBody');
-  const tasselHint = document.getElementById('tasselHint');
+  const revealScroll = () => {
+    if (!scrollBody) return;
+    scrollBody.style.maxHeight = '260px';
+    scrollBody.style.padding = '20px 14px';
+    const th = document.getElementById('tasselHint');
+    if (th) th.style.display = 'none';
+    const rh = document.getElementById('ritHint');
+    if (rh) rh.textContent = '✦ Celebration Date Unveiled';
+  };
+  const tassel = document.getElementById('tasselBtn');
   if (tassel && scrollBody) {
     let startY = null, revealed = false;
-    const reveal = () => {
-      revealed = true;
-      scrollBody.style.maxHeight = '250px';
-      scrollBody.style.padding = '20px 14px';
-      if (tasselHint) tasselHint.style.display = 'none';
-    };
-    tassel.addEventListener('click', reveal);
+    const done = () => { revealed = true; revealScroll(); };
+    tassel.addEventListener('click', done);
     tassel.addEventListener('pointerdown', (e) => { if (!revealed) { startY = e.clientY; tassel.setPointerCapture(e.pointerId); } });
-    tassel.addEventListener('pointermove', (e) => { if (startY === null || revealed) return; const dy = Math.max(0, e.clientY - startY); if (dy > 60) reveal(); });
+    tassel.addEventListener('pointermove', (e) => { if (startY === null || revealed) return; if (Math.max(0, e.clientY - startY) > 60) done(); });
     tassel.addEventListener('pointerup', () => { startY = null; });
+  }
+  // Offline interactive cultural ritual handlers
+  const ritStage = document.querySelector('.rit-stage');
+  if (ritStage) {
+    const mode = ritStage.getAttribute('data-rit-mode');
+    if (mode === 'menorah' || mode === 'diyas') {
+      const items = Array.from(ritStage.querySelectorAll('[data-rit-idx]'));
+      const checkAll = () => { if (items.every((el) => el.classList.contains('is-lit'))) revealScroll(); };
+      items.forEach((el) => el.addEventListener('click', () => { el.classList.add('is-lit'); checkAll(); }));
+      const lightAll = () => { items.forEach((el) => el.classList.add('is-lit')); revealScroll(); };
+      const allBtn = ritStage.querySelector('[data-rit-all]');
+      const qBtn = document.getElementById('ritQuickBtn');
+      if (allBtn) allBtn.addEventListener('click', lightAll);
+      if (qBtn) qBtn.addEventListener('click', lightAll);
+    } else if (mode === 'ramadan') {
+      const rng = document.getElementById('ramadanRange');
+      const sun = document.getElementById('ramadanSun');
+      const moon = document.getElementById('ramadanMoon');
+      const lanterns = Array.from(document.querySelectorAll('.ramadan-lantern'));
+      if (rng) {
+        rng.addEventListener('input', () => {
+          const v = Number(rng.value);
+          if (sun) sun.setAttribute('cy', String(24 + v * 0.72));
+          if (moon) moon.setAttribute('opacity', String(Math.min(1, 0.2 + v * 0.008)));
+          lanterns.forEach((l) => l.setAttribute('opacity', String(Math.min(1, 0.4 + v * 0.006))));
+          if (v >= 85) revealScroll();
+        });
+      }
+    } else if (mode === 'tap3') {
+      const target = Number(ritStage.getAttribute('data-rit-target') || '3');
+      const btn = document.getElementById('ritTapBtn');
+      const cnt = document.getElementById('ritTapCount');
+      let n = 0;
+      if (btn) {
+        btn.addEventListener('click', () => {
+          n = Math.min(target, n + 1);
+          if (cnt) cnt.textContent = n + '/' + target;
+          if (n >= target) revealScroll();
+        });
+      }
+    } else if (mode === 'holo') {
+      const btn = document.getElementById('ritHoloBtn');
+      let pct = 0;
+      if (btn) {
+        btn.addEventListener('click', () => {
+          pct = Math.min(100, pct + 34);
+          btn.textContent = pct >= 100 ? '✦ ACCESS VERIFIED' : '◈ SCAN PASS (' + pct + '%)';
+          if (pct >= 100) revealScroll();
+        });
+      }
+    }
   }
   const cdD = document.getElementById('cdD');
   if (cdD) {
@@ -476,7 +771,7 @@ ${lyriaAudioUrl ? `<button type="button" class="fab" id="audioBtn" aria-label="T
   const copyBtn = document.getElementById('copyAddrBtn');
   if (copyBtn) {
     copyBtn.addEventListener('click', () => {
-      navigator.clipboard && navigator.clipboard.writeText(DATA.venueCopy).then(() => { copyBtn.textContent = 'Address Copied'; });
+      navigator.clipboard && navigator.clipboard.writeText(DATA.venueCopy).then(() => { copyBtn.textContent = DATA.addressCopiedLabel || 'Address Copied'; });
     });
   }
   const cards = Array.from(document.querySelectorAll('.deck-card'));
@@ -512,7 +807,7 @@ ${lyriaAudioUrl ? `<button type="button" class="fab" id="audioBtn" aria-label="T
       if (DATA.rsvpEmail) {
         location.href = 'mailto:' + encodeURIComponent(DATA.rsvpEmail) + '?subject=' + encodeURIComponent('RSVP: ' + DATA.headline) + '&body=' + encodeURIComponent(name + ' — ' + st + (note ? '\\n' + note : ''));
       }
-      if (done) done.textContent = 'Thank you, ' + name + '! Your response (' + (st === 'accept' ? 'Joyfully Accepts' : 'Declines') + ') has been noted.';
+      if (done) done.textContent = 'Thank you, ' + name + '! (' + (st === 'accept' ? DATA.acceptLabel : DATA.declineLabel) + ')';
     });
   }
   const audioBtn = document.getElementById('audioBtn');

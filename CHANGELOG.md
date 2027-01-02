@@ -2,6 +2,30 @@
 
 All notable changes to **InviteCraft Studio** by NavigatorsLab are documented here.
 
+## [2.3.0] — 2027-01-02
+
+### Added
+- **Guest QR Check-In Pass PNG & Self-Service RSVP Editing (Zero Duplicate Rows):**
+  - Accepting an RSVP now issues a signed HMAC `checkInCode` and private `rsvpEditToken` (`?rsvp=` / local device persistence), letting guests download a themed **`1080×1920` QR Entry Pass PNG** and update their party size, meal preference, or events in place with zero duplicate rows.
+  - Added `GET /api/invites/:slug/rsvp-lookup`, `POST /api/invites/:slug/checkin-verify`, and `PATCH /api/invites/:slug/rsvps/:rsvpId` plus 1-tap Host Dashboard check-in toggles, `Checked In` stat card & filter, and inline table assignments.
+- **Full 10-Language Guest UI Localization + Auto RTL:**
+  - Added `shared/i18n.ts` localizing every guest chrome string (Cover CTA, Countdown, Calendar, Google/Apple Maps, RSVP, Blessings, Photo Drop, and Footer) across **English, Arabic, Urdu, Hebrew, Persian, Hindi, Spanish, French, Chinese, and Japanese** with automatic `dir="rtl"` mirroring and a 1-tap guest language switcher pill.
+- **Scoped Read-Only Caterer & Event Planner Board (`?planner=<token>`) + Table Assignments:**
+  - Hosts can generate a revocable read-only planner link (`POST /api/invites/:slug/planner-token` -> `GET /api/invites/:slug/planner-view`) showing live dietary counts, allergy callouts, shuttle seats, table seating assignments, and arrival check-ins while strictly stripping private guest notes and host tokens.
+  - Printable Seating Summaries and CSV exports now group accepted guests by Table and include Door Check-In status.
+- **Dynamic Personalized `1200×630` WebP OG Cards Cached in R2:**
+  - Publishing or updating an invite renders a personalized `1200×630` WebP WhatsApp/iMessage preview card (`src/engine/ogCardExporter.ts`) cached in R2 (`POST /api/invites/:slug/og-card`), automatically PIN-redacted when locked and auto-cleared if a host enables PIN protection later via `reset-pins`.
+- **True Archival Standalone HTML Parity:**
+  - `Export HTML` (`prepareArchivalStandaloneHtml`) now inlines same-origin WebP hero artwork as compact `data:image/webp;base64` (`<= 160 KB`), applies localized 10-language UI strings (`lang`/`dir`), and embeds offline interactive vanilla SVG/JS cultural rituals (Ramadan Maghrib Sunset slider, Hanukkah 9-Branch Menorah, 5 Brass Diyas, Stefana Crowns, Sacred Lotus, Hologram Scan, and Silk Tassel).
+- **Moderated Guest Photo Keepsake Drop (EXIF-Stripped WebP):**
+  - Optional `guestPhotosEnabled` wall where guests share celebration memories stripped of GPS/EXIF locally in browser RAM (`<= 260 KB` WebP -> R2 `guest-photos/*.webp`), held in `pending` moderation until approved in the Host Dashboard (`Photos Moderation` tab) or via MCP.
+- **Remote MCP Server Expanded to 10 Tools:**
+  - Added Tool #9 **`update_guest_rsvp_checkin`** (assign tables & mark guest arrivals) and Tool #10 **`moderate_guest_photo`** (`approve`, `hide`, or `delete` guest photos + R2 cleanup), plus CSPRNG nonce-fenced `recentPhotos` inside `get_rsvp_summary`.
+- **Daily Cloudflare Cron Privacy Maintenance (`0 4 * * *`):**
+  - Added `runPrivacyMaintenanceCron()` + Worker `scheduled()` trigger pruning stale `rate_limits` older than 24h and hard-scrubbing guest PII (`rsvps`, `blessings`, `guest_photos`, R2 blobs) 14 days after `expires_at`.
+- **Template-Matched Viral Guest Footer:**
+  - Guest footers now link directly to `https://navigatorslab.com/invite/?template=<matched-id>` via `inferTemplateForConfig`.
+
 ## [2.2.0] — 2027-01-01
 
 ### Added

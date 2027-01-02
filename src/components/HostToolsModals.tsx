@@ -416,11 +416,11 @@ export const AgentMcpQuickModal: React.FC<AgentMcpQuickModalProps> = ({
           <div>
             <h2>
               <Bot size={17} style={{ display: "inline", verticalAlign: "-3px", marginRight: "6px" }} />
-              Connect AI Agents · Remote MCP Server (8 Tools)
+              Connect AI Agents · Remote MCP Server (10 Tools)
             </h2>
             <span className="st-card-sub">
               Zero local install — connect Claude, Antigravity, Cursor, or Windsurf directly to{" "}
-              <code>{mcpEndpoint}</code>.
+              <code>{mcpEndpoint}</code> (templates, previews, publishing, door check-in &amp; photo moderation).
             </span>
           </div>
           <button type="button" className="st-icon-btn" aria-label="Close AI MCP modal" onClick={onClose}>

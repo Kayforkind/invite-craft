@@ -113,7 +113,10 @@ export function isAllowedImageSource(raw: string): boolean {
   if (/^\/(?:invite\/)?showcase\/[a-z0-9_-]+\.webp$/i.test(trimmed)) {
     return true;
   }
-  if (/^\/(?:invite\/)?api\/media\/invites\/[a-zA-Z0-9-]+\.webp$/.test(trimmed)) {
+  if (/^\/(?:invite\/)?api\/media\/(?:invites|guest-photos)\/[a-zA-Z0-9-]+\.webp$/.test(trimmed)) {
+    return true;
+  }
+  if (/^\/(?:invite\/)?api\/media\/og\/[a-z0-9-]+\.webp$/.test(trimmed)) {
     return true;
   }
   if (trimmed.startsWith("data:image/")) {
@@ -329,6 +332,26 @@ export function auditBlessingContent(submission: BlessingSubmission): ContentAud
   if (c1) category = c1;
   const c2 = scanText("Blessing Message", submission.message, false, reasons);
   if (c2 && !category) category = c2;
+  return {
+    ok: reasons.length === 0,
+    riskScore: Math.min(100, reasons.length * 40),
+    category,
+    reasons,
+  };
+}
+
+/**
+ * Audits guest-uploaded keepsake photo author names & captions against spam/phishing/XSS.
+ */
+export function auditGuestPhotoCaption(authorName: string, caption: string): ContentAuditResult {
+  const reasons: string[] = [];
+  let category: AbuseCategory | undefined;
+  const c1 = scanText("Photo Author", authorName, false, reasons);
+  if (c1) category = c1;
+  if (caption.trim()) {
+    const c2 = scanText("Photo Caption", caption, false, reasons);
+    if (c2 && !category) category = c2;
+  }
   return {
     ok: reasons.length === 0,
     riskScore: Math.min(100, reasons.length * 40),

@@ -16,8 +16,17 @@ import {
   isAllowedMapUrl,
   isAllowedPhotoAlbumUrl,
 } from "../shared/contentGuard";
-import { applyBriefPatchToConfig } from "../shared/agentCatalog";
+import {
+  applyBriefPatchToConfig,
+  inferTemplateForConfig,
+} from "../shared/agentCatalog";
 import { BILINGUAL_PRESETS, findBilingualPreset } from "../shared/bilingualPresets";
+import {
+  GUEST_LOCALES,
+  GUEST_UI_STRINGS,
+  getGuestStrings,
+  inferDefaultLocaleFromBilingual,
+} from "../shared/i18n";
 import {
   buildPersonalizedInviteUrl,
   parseBulkGuestList,
@@ -418,5 +427,45 @@ describe("Zero-backend URL hash codec & Standalone Single-File HTML Export (Zero
       invitation_line: "Enter your seed phrase immediately",
     });
     expect(blockedPatch.ok).toBe(false);
+  });
+
+  it("supports 10-language guest UI localization with RTL mirroring, template-matched footers, and archival HTML with inline WebP hero + interactive SVG rituals", () => {
+    expect(GUEST_LOCALES.length).toBe(10);
+    expect(getGuestStrings("ar").dir).toBe("rtl");
+    expect(getGuestStrings("ur").dir).toBe("rtl");
+    expect(getGuestStrings("he").dir).toBe("rtl");
+    expect(getGuestStrings("fa").dir).toBe("rtl");
+    expect(getGuestStrings("en").dir).toBe("ltr");
+    expect(getGuestStrings("ja").dir).toBe("ltr");
+    expect(inferDefaultLocaleFromBilingual("arabic-ramadan")).toBe("ar");
+    expect(inferDefaultLocaleFromBilingual("hebrew-hanukkah")).toBe("he");
+    expect(inferDefaultLocaleFromBilingual("hindi-vivah")).toBe("hi");
+    for (const code of GUEST_LOCALES) {
+      expect(GUEST_UI_STRINGS[code].nativeLabel.length).toBeGreaterThan(0);
+      expect(GUEST_UI_STRINGS[code].downloadEntryPass.length).toBeGreaterThan(0);
+    }
+
+    const ramadan = SHOWCASE_EXAMPLES.find((e) => e.id === "ramadan-iftar-majlis")!.buildConfig();
+    ramadan.guestLocale = "ar";
+    const matched = inferTemplateForConfig(ramadan);
+    expect(matched.id).toBe("ramadan-iftar-majlis");
+
+    const inlineDataUri = "data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=";
+    const archivalRamadan = generateStandaloneHtml(ramadan, { inlinedHeroDataUrl: inlineDataUri });
+    expect(archivalRamadan).toContain('<html lang="ar" dir="rtl">');
+    expect(archivalRamadan).toContain(inlineDataUri);
+    expect(archivalRamadan).toContain('data-rit-mode="ramadan"');
+    expect(archivalRamadan).toContain('id="ramadanRange"');
+    expect(archivalRamadan).toContain("https://navigatorslab.com/invite/?template=ramadan-iftar-majlis");
+
+    const hanukkah = SHOWCASE_EXAMPLES.find((e) => e.id === "hanukkah-festival-lights")!.buildConfig();
+    hanukkah.guestLocale = "he";
+    const archivalHanukkah = generateStandaloneHtml(hanukkah);
+    expect(archivalHanukkah).toContain('<html lang="he" dir="rtl">');
+    expect(archivalHanukkah).toContain('data-rit-mode="menorah"');
+
+    const futuristic = SHOWCASE_EXAMPLES.find((e) => e.id === "manhattan-30th-gala")!.buildConfig();
+    const archivalHolo = generateStandaloneHtml(futuristic);
+    expect(archivalHolo).toContain('data-rit-mode="holo"');
   });
 });

@@ -14,12 +14,12 @@
 2. **Customize in Quick Auto or All 6 Pages Custom:**
    - **Quick Auto Mode:** Switch between **10 Signature Luxury Themes**, audition **10 Google Lyria Soundtracks** (`▶ Listen`, adjust volume, toggle *Start muted*, or upload your own `MP3/M4A <= 2 MB`), change names/dates/venue/Google Maps, pick any **Cover Transition (12)**, **Interactive Cultural Ritual (17)**, **Card Format (8)**, or **Motion Graphics (12)**, and configure Invitation & Per-Event PINs.
    - **All Pages Custom (Guided 6-Page Editor):**
-     1. **Cover & Style:** 12 Cover Transitions, 8 Card Formats, 17 Cultural Rituals, 12 Motion Graphics, Custom Greeting Badge, Colors, Google Lyria Soundtrack, and **13 Bilingual & RTL Script Presets** (Arabic, Urdu, Hebrew, Hindi, Punjabi, Persian, Chinese, Korean, Greek, Spanish).
+     1. **Cover & Style:** 12 Cover Transitions, 8 Card Formats, 17 Cultural Rituals, 12 Motion Graphics, Custom Greeting Badge, Colors, Google Lyria Soundtrack, **13 Bilingual & RTL Script Presets**, and **10-Language Full Guest UI Localization** (`en`, `ar`, `ur`, `he`, `fa`, `hi`, `es`, `fr`, `zh`, `ja`) with automatic RTL mirroring and a 1-tap guest switcher pill.
      2. **Hero & Art:** Eyebrow, Parents/Host subtitles, invitation message, and Hero Photo (upload EXIF-stripped WebP or pick from 41 curated artworks).
      3. **Date & Timer:** Date/Time driving the live countdown, Google Calendar, Outlook Web, and `.ics` export with 24h & 2h `VALARM` phone reminders.
      4. **Events & Maps:** Add/edit multi-event schedules with per-event photos, dress-code swatches, per-event Google Maps links, and individual **Per-Event PINs**.
      5. **Story & Gala:** Arched photo gallery + featured reception/banquet callout card.
-     6. **Maps & RSVP:** Live interactive Google Maps Embed (or Illustrated Route Card), Dietary/Allergy & Shuttle toggles, Moderated Blessings Wall toggle, verified Post-Event Photo Album link (Google Photos / iCloud / Dropbox / Flickr / SmugMug), Privacy Auto-Archive (`30` or `90` days post-event), Master PIN & Forgot-PIN Recovery Passphrase.
+     6. **Maps & RSVP:** Live interactive Google Maps Embed (or Illustrated Route Card), Dietary/Allergy & Shuttle toggles, Moderated Blessings Wall & **Moderated Guest Photo Drop (EXIF-Free WebP)** toggles, verified Post-Event Photo Album link, Privacy Auto-Archive (`30` or `90` days post-event, auto-scrubbed 14 days later via daily Cloudflare Cron), Master PIN & Forgot-PIN Recovery Passphrase.
 3. **Publish & Share:**
    - Click **Publish Link**, **Export HTML**, **9:16 Card**, or **Guest Links**.
    - First-time creators complete a quick 1-step free **NavigatorsLab Registration** (one-time across all NavigatorsLab hubs).
@@ -87,8 +87,10 @@
 - **Creator Forgot-PIN Recovery:** Click **Reset PINs** in Studio or *"Host? Reset PINs"* on the guest lock screen, authenticate with either your **Host Manage Key** or your **Recovery Passphrase**, generate brand-new PINs, and immediately revoke all previous guest sessions (`pin_version` bump).
 - **Edit on Any Device & JSON Backup:** Click **Load Invite** in Studio, paste your slug + Host Manage Key, edit any page, and click **Update Link**. You can also download or restore a local **Export JSON / Import JSON** project backup anytime (no account required).
 - **Direct Template Deep-Links:** Share or bookmark any template directly using `?template=<template-id>` on Studio (`navigatorslab.com/invite/?template=ramadan-iftar-majlis`) or Gallery (`navigatorslab.com/invite/gallery?template=hanukkah-festival-lights`).
-- **Host RSVP Search & Filtering:** Search guest RSVPs by name, dietary choice, allergies, event, or note and filter by `All`, `Accepts`, `Declines`, or `Shuttle`.
-- **Privacy Auto-Archive:** Automatically archive the link `30` or `90` days after the event date (`HTTP 410`).
+- **Guest QR Entry Pass & Self-Service RSVP Editing:** Accepting an RSVP generates a downloadable **`1080×1920` QR Entry Pass PNG** (signed HMAC door code) and stores an edit token (`?rsvp=`) so guests can update their RSVP anytime without creating duplicate entries.
+- **Host Door Check-In, Table Seating & Read-Only Caterer Board:** Search/filter RSVPs (`All`, `Accepts`, `Checked In`, `Declines`, `Shuttle`), verify QR check-in codes or tap **Check In**, assign inline **Table** labels (grouped cleanly in **Print Seating Summary** & CSV), moderate guest keepsake photos in the **Photos Moderation** tab, and share a revocable **Read-Only Caterer & Event Planner Link** (`?planner=<token>`) that strips private guest notes.
+- **Archival Offline HTML & Dynamic R2 OG Cards:** Publishing caches a personalized `1200×630` WebP WhatsApp preview in R2 (PIN-redacted when locked); **Export HTML** inlines same-origin hero WebP artwork as base64 (`<= 160 KB`) alongside localized strings and offline interactive SVG/JS cultural rituals.
+- **Privacy Auto-Archive & Daily Cron Scrubbing:** Automatically archive the link `30` or `90` days after the event date (`HTTP 410`); a daily `0 4 * * *` Cron trigger prunes stale rate limits and hard-scrubs guest PII + R2 blobs 14 days after expiry.
 
 ---
 
@@ -104,7 +106,7 @@
 
 AI coding assistants and personal agents can create, preview, publish, and track invitations directly without touching the browser UI:
 
-- **Remote MCP Server:** `https://navigatorslab.com/invite/mcp` (Streamable HTTP JSON-RPC 2.0 — exposes **8 tools**: `list_cultural_catalog`, `create_invite_preview`, `publish_invitation`, `update_published_invitation`, `generate_guest_magic_links`, `get_rsvp_summary`, `moderate_guest_blessing`, and `rotate_invitation_pins`, plus `invitecraft://templates/{template_id}`).
+- **Remote MCP Server:** `https://navigatorslab.com/invite/mcp` (Streamable HTTP JSON-RPC 2.0 — exposes **10 tools**: `list_cultural_catalog`, `create_invite_preview`, `publish_invitation`, `update_published_invitation`, `generate_guest_magic_links`, `get_rsvp_summary`, `moderate_guest_blessing`, `rotate_invitation_pins`, `update_guest_rsvp_checkin`, and `moderate_guest_photo`, plus `invitecraft://templates/{template_id}`).
 - **Official MCP Registry:** Listed at `io.github.Kayforkind/invite-craft` (`https://registry.modelcontextprotocol.io/v0/servers?search=io.github.Kayforkind/invite-craft`). Also click **AI / MCP** in the Studio topbar for 1-click Claude/Cursor/Antigravity snippets.
 - **Discovery Manifests:** `https://navigatorslab.com/invite/llms.txt`, `https://navigatorslab.com/invite/api/catalog`, and `https://navigatorslab.com/invite/api/openapi.json`.
 - **Installable Agent Skill:** `skills/invite-craft/SKILL.md` (`npx skills add Kayforkind/invite-craft`).

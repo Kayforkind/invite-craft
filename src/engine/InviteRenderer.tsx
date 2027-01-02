@@ -7,32 +7,46 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Edit3,
   ExternalLink,
   Flag,
+  Globe,
   Heart,
   KeyRound,
   Lock,
   MapPin,
+  QrCode,
   ShieldCheck,
   Unlock,
+  Upload,
   Volume2,
   VolumeX,
 } from "lucide-react";
 import {
   ABUSE_REASONS,
   DIETARY_OPTIONS,
+  GUEST_LOCALES,
   type AbuseReason,
   type AbuseReportInput,
   type BlessingRecord,
   type BlessingSubmission,
   type EventItem,
+  type GuestLocale,
+  type GuestPhotoRecord,
   type InviteConfig,
   type LockedInviteSummary,
+  type RsvpRecord,
   type RsvpSubmission,
 } from "../../shared/schema";
+import { inferTemplateForConfig } from "../../shared/agentCatalog";
 import { resolveShowcaseUrl } from "../../shared/assetUrls";
 import { findBilingualPreset } from "../../shared/bilingualPresets";
 import { parseGuestPersonalization } from "../../shared/guestLink";
+import {
+  GUEST_UI_STRINGS,
+  getGuestStrings,
+  inferDefaultLocaleFromBilingual,
+} from "../../shared/i18n";
 import { normalizePin, verifyPinOffline } from "../../shared/pinCrypto";
 import { resolveMusicTrack } from "../../shared/musicCatalog";
 import { THEMES } from "../../shared/themes";
@@ -57,6 +71,8 @@ import {
   RouteMapIllustration,
 } from "./InviteArt";
 import { MotionCanvas } from "./MotionCanvas";
+import { generateGuestCheckInPassBlob } from "./qrCheckInPassExporter";
+import { processImageToWebp } from "./webpProcessor";
 import { trackNlEvent } from "../lib/nlTelemetry";
 import "../styles/invite.css";
 
@@ -64,6 +80,7 @@ export type InviteSectionId = "cover" | "hero" | "date" | "events" | "story" | "
 
 export interface InviteRendererProps {
   config: InviteConfig;
+  slug?: string;
   embedded?: boolean;
   forcedLayout?: "mobile" | "desktop";
   shareUrl?: string;
@@ -76,12 +93,23 @@ export interface InviteRendererProps {
     pin: string
   ) => Promise<{ ok: boolean; event?: EventItem; error?: string }>;
   onOpenForgotPin?: () => void;
-  onSubmitRsvp?: (payload: RsvpSubmission) => Promise<{ ok: boolean; message: string }>;
+  onSubmitRsvp?: (
+    payload: RsvpSubmission
+  ) => Promise<{ ok: boolean; message: string; rsvpEditToken?: string; checkInCode?: string }>;
+  onLookupRsvp?: (
+    editToken: string
+  ) => Promise<{ ok: boolean; rsvp?: RsvpRecord; checkInCode?: string }>;
   onReportAbuse?: (payload: AbuseReportInput) => Promise<{ ok: boolean; message: string }>;
   blessings?: BlessingRecord[];
   onSubmitBlessing?: (
     payload: BlessingSubmission
   ) => Promise<{ ok: boolean; blessing?: BlessingRecord; error?: string }>;
+  guestPhotos?: GuestPhotoRecord[];
+  onSubmitGuestPhoto?: (payload: {
+    blob: Blob;
+    authorName: string;
+    caption: string;
+  }) => Promise<{ ok: boolean; photo?: GuestPhotoRecord; message?: string; error?: string }>;
 }
 
 const ABUSE_LABELS: Record<AbuseReason, string> = {
@@ -94,6 +122,7 @@ const ABUSE_LABELS: Record<AbuseReason, string> = {
 
 export const InviteRenderer: React.FC<InviteRendererProps> = ({
   config,
+  slug,
   embedded = false,
   forcedLayout,
   shareUrl,
@@ -104,14 +133,50 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
   onUnlockEvent,
   onOpenForgotPin,
   onSubmitRsvp,
+  onLookupRsvp,
   onReportAbuse,
   blessings = [],
   onSubmitBlessing,
+  guestPhotos = [],
+  onSubmitGuestPhoto,
 }) => {
   const theme = THEMES[config.themeId];
   const [viewportWidth, setViewportWidth] = useState<number>(() =>
     typeof window !== "undefined" ? window.innerWidth : 1024
   );
+
+  // 10-Language Guest UI Localization (URL ?lang= -> config.guestLocale -> bilingual preset -> en)
+  const [activeLocale, setActiveLocale] = useState<GuestLocale>(() => {
+    if (!embedded && typeof window !== "undefined") {
+      const qLang = (new URLSearchParams(window.location.search).get("lang") || "").trim().toLowerCase();
+      if ((GUEST_LOCALES as readonly string[]).includes(qLang)) {
+        return qLang as GuestLocale;
+      }
+    }
+    if (config.guestLocale && config.guestLocale !== "en") {
+      return config.guestLocale;
+    }
+    if (config.bilingual?.enabled) {
+      return inferDefaultLocaleFromBilingual(config.bilingual.presetId);
+    }
+    return "en";
+  });
+
+  useEffect(() => {
+    if (config.guestLocale && config.guestLocale !== "en") {
+      setActiveLocale(config.guestLocale);
+    } else if (embedded) {
+      setActiveLocale(
+        config.bilingual?.enabled
+          ? inferDefaultLocaleFromBilingual(config.bilingual.presetId)
+          : "en"
+      );
+    }
+  }, [config.guestLocale, config.bilingual?.enabled, config.bilingual?.presetId, embedded]);
+
+  const ui = useMemo(() => getGuestStrings(activeLocale), [activeLocale]);
+  const matchedTemplate = useMemo(() => inferTemplateForConfig(config), [config]);
+  const matchedTemplateUrl = `https://navigatorslab.com/invite/?template=${encodeURIComponent(matchedTemplate.id)}`;
 
   // Personalized Guest Magic Link (?to=Dr.+%26+Mrs.+Khan&seats=4)
   const guestPersonalization = useMemo(
@@ -191,6 +256,49 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
   const [honeypot, setHoneypot] = useState("");
   const [rsvpBusy, setRsvpBusy] = useState(false);
   const [rsvpResult, setRsvpResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [rsvpEditToken, setRsvpEditToken] = useState<string>(() => {
+    if (embedded || typeof window === "undefined") return "";
+    const qTok = (new URLSearchParams(window.location.search).get("rsvp") || "").trim();
+    if (qTok) return qTok;
+    if (slug) {
+      try {
+        return localStorage.getItem(`ic_rsvp_tok_${slug}`) || "";
+      } catch {
+        return "";
+      }
+    }
+    return "";
+  });
+  const [rsvpCheckInCode, setRsvpCheckInCode] = useState<string>("");
+  const [assignedTableLabel, setAssignedTableLabel] = useState<string>("");
+  const [isEditingExistingRsvp, setIsEditingExistingRsvp] = useState<boolean>(false);
+  const [passBusy, setPassBusy] = useState<boolean>(false);
+
+  // Reload guest's existing RSVP automatically if they returned with a saved edit token (?rsvp= or localStorage)
+  useEffect(() => {
+    if (embedded || !onLookupRsvp || !rsvpEditToken) return;
+    let cancelled = false;
+    void onLookupRsvp(rsvpEditToken)
+      .then((res) => {
+        if (cancelled || !res.ok || !res.rsvp) return;
+        const r = res.rsvp;
+        setGuestName(r.guestName);
+        setRsvpStatus(r.status);
+        setGuestCount(r.guestCount);
+        setSelectedEvents(r.attendingEvents);
+        setRsvpDietary(r.dietary || "Standard");
+        setRsvpAllergies(r.allergies || "");
+        setRsvpShuttle(r.shuttleNeeded);
+        setRsvpNote(r.note || "");
+        setAssignedTableLabel(r.tableLabel || "");
+        if (res.checkInCode) setRsvpCheckInCode(res.checkInCode);
+        setIsEditingExistingRsvp(true);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [embedded, onLookupRsvp, rsvpEditToken]);
 
   // Moderated Guestbook / Blessings Wall state
   const [localBlessings, setLocalBlessings] = useState<BlessingRecord[]>(blessings);
@@ -202,6 +310,17 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
   useEffect(() => {
     setLocalBlessings(blessings);
   }, [blessings]);
+
+  // Moderated Guest Photo Keepsake Drop state
+  const [localPhotos, setLocalPhotos] = useState<GuestPhotoRecord[]>(guestPhotos);
+  const [photoAuthor, setPhotoAuthor] = useState(() => guestPersonalization.guestLabel);
+  const [photoCaption, setPhotoCaption] = useState("");
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoStatus, setPhotoStatus] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    setLocalPhotos(guestPhotos);
+  }, [guestPhotos]);
 
   // Abuse report modal state
   const [reportOpen, setReportOpen] = useState(false);
@@ -476,14 +595,32 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
       allergies: rsvpStatus === "accept" && config.rsvpCollectDietary ? rsvpAllergies.trim() : "",
       shuttleNeeded: rsvpStatus === "accept" && config.rsvpCollectShuttle ? rsvpShuttle : false,
       note: rsvpNote.trim(),
+      rsvpEditToken: rsvpEditToken || undefined,
       website: honeypot,
     };
 
     try {
       if (onSubmitRsvp) {
         const res = await onSubmitRsvp(payload);
-        setRsvpResult(res);
+        setRsvpResult({ ok: res.ok, message: res.message });
+        if (res.ok) {
+          if (res.rsvpEditToken) {
+            setRsvpEditToken(res.rsvpEditToken);
+            if (slug && typeof window !== "undefined") {
+              try {
+                localStorage.setItem(`ic_rsvp_tok_${slug}`, res.rsvpEditToken);
+              } catch {
+                // ignore storage quota errors
+              }
+            }
+          }
+          if (res.checkInCode) {
+            setRsvpCheckInCode(res.checkInCode);
+          }
+          setIsEditingExistingRsvp(true);
+        }
       } else {
+        setRsvpCheckInCode("PREVIEW-DOOR-PASS");
         setRsvpResult({
           ok: true,
           message:
@@ -496,6 +633,85 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
       setRsvpResult({ ok: false, message: "Could not send RSVP right now. Please try again." });
     } finally {
       setRsvpBusy(false);
+    }
+  };
+
+  const handleDownloadEntryPass = async () => {
+    setPassBusy(true);
+    try {
+      const code = rsvpCheckInCode || "INVITECRAFT-PASS";
+      const base = shareUrl || (typeof window !== "undefined" ? window.location.href : "https://navigatorslab.com/invite/");
+      let checkInUrl = code;
+      try {
+        const u = new URL(base);
+        u.searchParams.set("checkin", code);
+        checkInUrl = u.toString();
+      } catch {
+        checkInUrl = code;
+      }
+      const blob = await generateGuestCheckInPassBlob(config, {
+        guestName: guestName.trim() || "Honored Guest",
+        guestCount,
+        dietary: config.rsvpCollectDietary ? rsvpDietary : undefined,
+        tableLabel: assignedTableLabel || undefined,
+        checkInUrl,
+        checkInCode: code,
+      });
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = objUrl;
+      const safeName = (guestName.trim() || "guest").toLowerCase().replace(/[^a-z0-9]+/g, "-");
+      a.download = `${safeName}-entry-pass.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(objUrl);
+    } finally {
+      setPassBusy(false);
+    }
+  };
+
+  const handleGuestPhotoFile = async (file: File | undefined) => {
+    if (!file) return;
+    setPhotoBusy(true);
+    setPhotoStatus(null);
+    try {
+      const processed = await processImageToWebp(file);
+      const author = photoAuthor.trim() || guestName.trim() || "Celebration Guest";
+      const cap = photoCaption.trim();
+      if (onSubmitGuestPhoto) {
+        const res = await onSubmitGuestPhoto({
+          blob: processed.blob,
+          authorName: author,
+          caption: cap,
+        });
+        if (res.ok) {
+          setPhotoCaption("");
+          setPhotoStatus({ ok: true, text: res.message || ui.photoPendingMsg });
+        } else {
+          setPhotoStatus({ ok: false, text: res.error || "Could not upload photo right now." });
+        }
+      } else {
+        const previewRec: GuestPhotoRecord = {
+          id: `preview-photo-${Date.now()}`,
+          slug: slug || "preview",
+          authorName: author,
+          caption: cap,
+          mediaUrl: processed.dataUrl,
+          status: "visible",
+          createdAt: new Date().toISOString(),
+        };
+        setLocalPhotos((prev) => [previewRec, ...prev]);
+        setPhotoCaption("");
+        setPhotoStatus({ ok: true, text: ui.photoPendingMsg });
+      }
+    } catch (err: unknown) {
+      setPhotoStatus({
+        ok: false,
+        text: err instanceof Error ? err.message : "Could not process photo.",
+      });
+    } finally {
+      setPhotoBusy(false);
     }
   };
 
@@ -644,9 +860,29 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
         .filter(Boolean)
         .join(" ")}
       style={cssVars}
+      dir={ui.dir}
+      lang={ui.code}
       data-theme={config.themeId}
       data-format={config.cardFormat ?? "royal-parchment"}
     >
+      {/* 10-Language Guest Switcher Pill */}
+      {config.showLocaleSwitcher && (
+        <div className="ic-lang-switcher">
+          <Globe size={13} aria-hidden="true" />
+          <select
+            aria-label="Choose invitation language"
+            value={activeLocale}
+            onChange={(e) => setActiveLocale(e.target.value as GuestLocale)}
+          >
+            {GUEST_LOCALES.map((code) => (
+              <option key={code} value={code}>
+                {GUEST_UI_STRINGS[code].nativeLabel}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
       {/* Studio Interactive PIN Gate Preview */}
       {showStudioPinGate && (
         <InvitePinGate
@@ -682,6 +918,7 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
         embedded={embedded}
         guestLabel={guestPersonalization.guestLabel}
         bilingualFont={bilingualFont}
+        ctaLabel={ui.code !== "en" ? ui.tapToOpen : undefined}
         onOpen={handleOpenCover}
       />
 
@@ -813,19 +1050,19 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
                 <div className="ic-countdown-row" aria-label="Countdown to event">
                   <div className="ic-cd-cell">
                     <div className="ic-cd-val">{countdown.days}</div>
-                    <div className="ic-cd-lbl">Days</div>
+                    <div className="ic-cd-lbl">{ui.days}</div>
                   </div>
                   <div className="ic-cd-cell">
                     <div className="ic-cd-val">{String(countdown.hours).padStart(2, "0")}</div>
-                    <div className="ic-cd-lbl">Hrs</div>
+                    <div className="ic-cd-lbl">{ui.hrs}</div>
                   </div>
                   <div className="ic-cd-cell">
                     <div className="ic-cd-val">{String(countdown.mins).padStart(2, "0")}</div>
-                    <div className="ic-cd-lbl">Min</div>
+                    <div className="ic-cd-lbl">{ui.min}</div>
                   </div>
                   <div className="ic-cd-cell">
                     <div className="ic-cd-val">{String(countdown.secs).padStart(2, "0")}</div>
-                    <div className="ic-cd-lbl">Sec</div>
+                    <div className="ic-cd-lbl">{ui.sec}</div>
                   </div>
                 </div>
               ))}
@@ -853,11 +1090,11 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
                     rel="nofollow noopener noreferrer"
                   >
                     <CalendarPlus size={15} />
-                    Google Calendar
+                    {ui.googleCalendar}
                   </a>
                   <button type="button" className="ic-btn-outline" onClick={handleDownloadIcs}>
                     {calSaved ? <Check size={15} /> : <BellRing size={14} />}
-                    {calSaved ? "Saved with Reminders" : "Apple / Outlook (.ics)"}
+                    {calSaved ? "Saved with Reminders" : ui.addToCalendar}
                   </button>
                   <a
                     className="ic-btn-outline"
@@ -865,7 +1102,7 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
                     target="_blank"
                     rel="nofollow noopener noreferrer"
                   >
-                    Outlook Web
+                    {ui.outlookCalendar}
                     <ExternalLink size={12} />
                   </a>
                 </div>
@@ -885,7 +1122,7 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
               className="ic-card"
               aria-label={config.eventsHeading}
             >
-              <div className="ic-section-kicker">SWIPE THROUGH THE CELEBRATIONS</div>
+              <div className="ic-section-kicker">{ui.celebrationsKicker}</div>
               <h3 className="ic-section-title">{config.eventsHeading}</h3>
 
               <div
@@ -1108,7 +1345,7 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
               className="ic-card"
               aria-label={config.storyHeading}
             >
-              <div className="ic-section-kicker">MOMENTS</div>
+              <div className="ic-section-kicker">{ui.momentsKicker}</div>
               <h3 className="ic-section-title">{config.storyHeading}</h3>
               <div className="ic-story-grid">
                 {config.storyPhotos.map((photo, idx) => {
@@ -1171,8 +1408,8 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
               className="ic-card"
               aria-label="Venue location"
             >
-              <div className="ic-section-kicker">LOCATION &amp; DIRECTIONS</div>
-              <h3 className="ic-section-title">How to Reach</h3>
+              <div className="ic-section-kicker">{ui.locationKicker}</div>
+              <h3 className="ic-section-title">{ui.howToReach}</h3>
 
               {config.mapDisplayMode === "embed" ? (
                 <div className="ic-gmap-embed-wrap">
@@ -1206,7 +1443,7 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
                   rel="nofollow noopener noreferrer"
                 >
                   <MapPin size={15} />
-                  Google Maps
+                  {ui.googleMaps}
                 </a>
                 <a
                   className="ic-btn-outline"
@@ -1214,12 +1451,12 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
                   target="_blank"
                   rel="nofollow noopener noreferrer"
                 >
-                  Apple Maps
+                  {ui.appleMaps}
                   <ExternalLink size={12} />
                 </a>
                 <button type="button" className="ic-btn-outline" onClick={() => void handleCopyAddress()}>
                   {copiedAddr ? <Check size={15} /> : <Copy size={15} />}
-                  {copiedAddr ? "Copied" : "Copy Address"}
+                  {copiedAddr ? ui.addressCopied : ui.copyAddress}
                 </button>
               </div>
             </section>
@@ -1234,7 +1471,7 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
               className="ic-card"
               aria-label="RSVP"
             >
-              <div className="ic-section-kicker">RSVP</div>
+              <div className="ic-section-kicker">{ui.rsvpKicker}</div>
               <h3 className="ic-section-title">{config.rsvpHeading}</h3>
               <p style={{ fontSize: "0.84rem", color: "var(--ic-ink-muted)", margin: "0 0 10px" }}>
                 {config.rsvpPrompt}
@@ -1243,9 +1480,36 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
               {rsvpResult?.ok ? (
                 <div className="ic-rsvp-done" role="status">
                   <strong>{rsvpResult.message}</strong>
+                  <div className="ic-rsvp-pass-actions">
+                    {rsvpStatus === "accept" && (
+                      <button
+                        type="button"
+                        className="ic-btn-primary"
+                        disabled={passBusy}
+                        onClick={() => void handleDownloadEntryPass()}
+                      >
+                        <QrCode size={15} />
+                        {passBusy ? "Rendering Pass..." : ui.downloadEntryPass}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="ic-btn-outline"
+                      onClick={() => {
+                        setRsvpResult(null);
+                        setIsEditingExistingRsvp(true);
+                      }}
+                    >
+                      <Edit3 size={14} />
+                      {ui.editMyRsvp}
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <form onSubmit={(e) => void handleRsvpSubmit(e)}>
+                  {isEditingExistingRsvp && (
+                    <div className="ic-rsvp-edit-banner">{ui.editingRsvpBadge}</div>
+                  )}
                   <input
                     type="text"
                     name="website"
@@ -1263,14 +1527,14 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
                       className={`ic-rsvp-pill ${rsvpStatus === "accept" ? "is-selected" : ""}`}
                       onClick={() => setRsvpStatus("accept")}
                     >
-                      Joyfully Accepts
+                      {ui.joyfullyAccepts}
                     </button>
                     <button
                       type="button"
                       className={`ic-rsvp-pill ${rsvpStatus === "decline" ? "is-selected" : ""}`}
                       onClick={() => setRsvpStatus("decline")}
                     >
-                      Declines
+                      {ui.regretfullyDeclines}
                     </button>
                   </div>
 
@@ -1278,7 +1542,7 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
                     <input
                       type="text"
                       className="ic-rsvp-input"
-                      placeholder="Your full name"
+                      placeholder={ui.yourFullName}
                       value={guestName}
                       onChange={(e) => setGuestName(e.target.value)}
                       maxLength={80}
@@ -1287,7 +1551,7 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
                     {rsvpStatus === "accept" && (
                       <>
                         <label style={{ fontSize: "0.78rem", color: "var(--ic-ink-muted)" }}>
-                          Number of Guests
+                          {ui.numberOfGuests}
                           {guestPersonalization.maxSeats
                             ? ` (up to ${guestPersonalization.maxSeats} reserved)`
                             : ""}
@@ -1310,7 +1574,7 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
                         {config.rsvpCollectDietary && (
                           <div>
                             <div style={{ fontSize: "0.76rem", color: "var(--ic-ink-muted)", marginBottom: "6px" }}>
-                              Meal / Dietary Preference:
+                              {ui.dietaryPreference}
                             </div>
                             <div className="ic-rsvp-events">
                               {DIETARY_OPTIONS.map((opt) => (
@@ -1329,7 +1593,7 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
                               type="text"
                               className="ic-rsvp-input"
                               style={{ marginTop: "8px" }}
-                              placeholder="Food allergies or special requests (optional)"
+                              placeholder={ui.allergiesPlaceholder}
                               value={rsvpAllergies}
                               onChange={(e) => setRsvpAllergies(e.target.value)}
                               maxLength={140}
@@ -1343,13 +1607,13 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
                               checked={rsvpShuttle}
                               onChange={(e) => setRsvpShuttle(e.target.checked)}
                             />
-                            <span>We need hotel-to-venue shuttle transportation</span>
+                            <span>{ui.shuttleLabel}</span>
                           </label>
                         )}
                         {config.events.length > 0 && (
                           <div>
                             <div style={{ fontSize: "0.76rem", color: "var(--ic-ink-muted)", marginBottom: "6px" }}>
-                              Events you plan to attend:
+                              {ui.eventsAttending}
                             </div>
                             <div className="ic-rsvp-events">
                               {config.events.map((ev) => {
@@ -1374,7 +1638,7 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
                     <textarea
                       className="ic-rsvp-textarea"
                       rows={2}
-                      placeholder="Dietary notes or a sweet message for the hosts (optional)"
+                      placeholder={ui.notePlaceholder}
                       value={rsvpNote}
                       onChange={(e) => setRsvpNote(e.target.value)}
                       maxLength={280}
@@ -1383,7 +1647,11 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
                       <div style={{ color: "#b91c1c", fontSize: "0.8rem" }}>{rsvpResult.message}</div>
                     )}
                     <button type="submit" className="ic-btn-primary" disabled={rsvpBusy}>
-                      {rsvpBusy ? "Sending RSVP..." : "Send RSVP"}
+                      {rsvpBusy
+                        ? "Sending RSVP..."
+                        : isEditingExistingRsvp
+                        ? ui.updateRsvp
+                        : ui.sendRsvp}
                     </button>
                     {config.rsvpDeadline && (
                       <div style={{ textAlign: "center", fontSize: "0.74rem", color: "var(--ic-ink-muted)" }}>
@@ -1399,17 +1667,17 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
           {/* 7. Moderated Guestbook / Blessings & Wishes Wall */}
           {config.blessingsEnabled && (
             <section className="ic-card" aria-label="Blessings and Wishes Wall">
-              <div className="ic-section-kicker">GUESTBOOK</div>
-              <h3 className="ic-section-title">Blessings &amp; Wishes</h3>
+              <div className="ic-section-kicker">{ui.guestbookKicker}</div>
+              <h3 className="ic-section-title">{ui.blessingsTitle}</h3>
               <p style={{ fontSize: "0.82rem", color: "var(--ic-ink-muted)", margin: "0 0 12px" }}>
-                Leave a prayer, toast, or warm wish for the celebration keepsake wall.
+                {ui.blessingsPrompt}
               </p>
 
               <form onSubmit={(e) => void handleBlessingSubmit(e)} className="ic-rsvp-fields">
                 <input
                   type="text"
                   className="ic-rsvp-input"
-                  placeholder="Your name or family"
+                  placeholder={ui.yourFullName}
                   value={blessingAuthor}
                   onChange={(e) => setBlessingAuthor(e.target.value)}
                   maxLength={60}
@@ -1418,7 +1686,7 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
                 <textarea
                   className="ic-rsvp-textarea"
                   rows={2}
-                  placeholder="Write a heartfelt blessing or wish..."
+                  placeholder={ui.blessingsPrompt}
                   value={blessingMsg}
                   onChange={(e) => setBlessingMsg(e.target.value)}
                   maxLength={260}
@@ -1437,7 +1705,7 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
                 )}
                 <button type="submit" className="ic-btn-outline" disabled={blessingBusy}>
                   <Heart size={14} />
-                  {blessingBusy ? "Posting..." : "Post Blessing"}
+                  {blessingBusy ? "Posting..." : ui.postBlessing}
                 </button>
               </form>
 
@@ -1454,14 +1722,86 @@ export const InviteRenderer: React.FC<InviteRendererProps> = ({
             </section>
           )}
 
+          {/* 8. Moderated Guest Photo Keepsake Drop Wall (EXIF-Stripped WebP) */}
+          {config.guestPhotosEnabled && (
+            <section className="ic-card" aria-label="Celebration Photo Keepsake Wall">
+              <div className="ic-section-kicker">{ui.photoDropKicker}</div>
+              <h3 className="ic-section-title">{ui.photoDropTitle}</h3>
+              <p style={{ fontSize: "0.82rem", color: "var(--ic-ink-muted)", margin: "0 0 12px" }}>
+                {ui.photoDropPrompt}
+              </p>
+
+              <div className="ic-rsvp-fields">
+                <input
+                  type="text"
+                  className="ic-rsvp-input"
+                  placeholder={ui.yourFullName}
+                  value={photoAuthor}
+                  onChange={(e) => setPhotoAuthor(e.target.value)}
+                  maxLength={60}
+                />
+                <input
+                  type="text"
+                  className="ic-rsvp-input"
+                  placeholder="Caption or moment (optional)"
+                  value={photoCaption}
+                  onChange={(e) => setPhotoCaption(e.target.value)}
+                  maxLength={140}
+                />
+                <label className="ic-btn-outline" style={{ cursor: photoBusy ? "wait" : "pointer" }}>
+                  <Upload size={14} />
+                  {photoBusy ? "Stripping EXIF & Uploading..." : ui.uploadPhotoBtn}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    style={{ display: "none" }}
+                    disabled={photoBusy}
+                    onChange={(e) => {
+                      void handleGuestPhotoFile(e.target.files?.[0]);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+                {photoStatus && (
+                  <div
+                    style={{
+                      fontSize: "0.78rem",
+                      color: photoStatus.ok ? "#047857" : "#b91c1c",
+                      fontWeight: 600,
+                    }}
+                  >
+                    {photoStatus.text}
+                  </div>
+                )}
+              </div>
+
+              {localPhotos.length > 0 && (
+                <div className="ic-photo-drop-grid">
+                  {localPhotos.slice(0, 24).map((p) => (
+                    <figure key={p.id} className="ic-photo-drop-card">
+                      <img src={p.mediaUrl} alt={p.caption || `Photo by ${p.authorName}`} loading="lazy" />
+                      <figcaption>
+                        <strong>{p.authorName}</strong>
+                        {p.caption && <span>{p.caption}</span>}
+                      </figcaption>
+                    </figure>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
           {config.features.showBrandingFooter && (
             <footer className="ic-viral-footer">
               <div>
-                Crafted with{" "}
+                <a href={matchedTemplateUrl} target="_blank" rel="noopener noreferrer">
+                  {ui.createLikeThis} ({matchedTemplate.title})
+                </a>{" "}
+                ·{" "}
                 <a href="https://navigatorslab.com/invite/" target="_blank" rel="noopener noreferrer">
                   InviteCraft · NavigatorsLab
                 </a>{" "}
-                — Create your free interactive invite ·{" "}
+                ·{" "}
                 <a
                   href="https://github.com/Kayforkind/invite-craft"
                   target="_blank"
